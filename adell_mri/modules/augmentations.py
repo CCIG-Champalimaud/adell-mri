@@ -19,6 +19,7 @@ generic_augments = [
     "gaussian_sharpen_y",
     "gaussian_sharpen_z",
     "coarse_dropout",
+    "lowres",
 ]
 mri_specific_augments = ["rbf", "gibbs_noise", "spike_noise", "rician_noise"]
 spatial_augments = [
@@ -28,6 +29,7 @@ spatial_augments = [
     "translate_x",
     "translate_y",
     "translate_z",
+    "distort",
     "shear_x",
     "shear_y",
     "shear_z",
