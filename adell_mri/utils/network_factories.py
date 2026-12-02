@@ -87,6 +87,14 @@ from adell_mri.utils.torch_utils import ExponentialMovingAverage
 
 logger = get_logger(__name__)
 
+LOAD_SSL_CHECKPOINT = os.environ.get("LOAD_SSL_CHECKPOINT", True) in [
+    True,
+    "True",
+    "1",
+    1,
+    "T",
+    "true",
+]
 ALLOWED_NET_TYPES = {
     "classification": [
         "resnet",
@@ -1386,7 +1394,8 @@ def _load_ssl_encoder(
 
 
 def initialise_ssl_from_ckpt(
-    checkpoint_path: str, device: str = "cpu"
+    checkpoint_path: str,
+    device: str = "cpu",
 ) -> torch.nn.Module:
     """
     Initialises an SSL-pretrained encoder from a checkpoint.
@@ -1404,6 +1413,20 @@ def initialise_ssl_from_ckpt(
             information required to rebuild the encoder.
         RuntimeError: if no encoder weights could be loaded.
     """
+
+    def load_state_dict_if_allowed(
+        encoder: torch.nn.Module, state_dict: dict
+    ) -> None:
+        """
+        Loads the checkpoint to an encoder if ``LOAD_SSL_CHECKPOINT`` is True.
+
+        Args:
+            encoder (torch.nn.Module): the encoder module.
+            state_dict (dict): the state dictionary with model arguments.
+        """
+        if LOAD_SSL_CHECKPOINT is True:
+            encoder.load_state_dict(state_dict, strict=False)
+
     checkpoint = torch.load(
         checkpoint_path, map_location=device, weights_only=False
     )
@@ -1434,10 +1457,10 @@ def initialise_ssl_from_ckpt(
                 ): v
                 for k, v in state_dict.items()
             }
-            encoder.load_state_dict(remapped, strict=False)
+            load_state_dict_if_allowed(encoder, remapped)
             encoder = encoder.encoder
         else:
-            encoder.load_state_dict(state_dict, strict=False)
+            load_state_dict_if_allowed(encoder, state_dict)
     else:
         encoder_state_dict = {
             k[len(prefix) :]: v
@@ -1450,9 +1473,9 @@ def initialise_ssl_from_ckpt(
                 f"'{prefix}'."
             )
         if net_type == "mae":
-            encoder.model.load_state_dict(encoder_state_dict)
+            load_state_dict_if_allowed(encoder.model, encoder_state_dict)
         else:
-            encoder.load_state_dict(encoder_state_dict)
+            load_state_dict_if_allowed(encoder, encoder_state_dict)
 
     return encoder
 
