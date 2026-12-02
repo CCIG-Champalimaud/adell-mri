@@ -646,6 +646,8 @@ class ClassPLABC(pl.LightningModule, ABC):
         encoder_param_ids = set()
         if lr_encoder is not None:
             for n, p in self.named_parameters():
+                if lr_encoder == 0.0:
+                    continue
                 if p.requires_grad and (
                     "encoder" in n or "feature_extraction" in n
                 ):
