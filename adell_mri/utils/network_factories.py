@@ -1425,7 +1425,14 @@ def initialise_ssl_from_ckpt(
             state_dict (dict): the state dictionary with model arguments.
         """
         if LOAD_SSL_CHECKPOINT is True:
+            logger.info(
+                f"Loading state dict (LOAD_SSL_CHECKPOINT is {LOAD_SSL_CHECKPOINT})"
+            )
             encoder.load_state_dict(state_dict, strict=False)
+        else:
+            logger.info(
+                f"Skipping state dict loading (LOAD_SSL_CHECKPOINT is {LOAD_SSL_CHECKPOINT})"
+            )
 
     checkpoint = torch.load(
         checkpoint_path, map_location=device, weights_only=False
