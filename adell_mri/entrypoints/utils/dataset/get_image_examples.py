@@ -41,7 +41,7 @@ def main(arguments):
         crop_size=args.crop_size,
         pad_size=args.pad_size,
         image_masking=False,
-        image_crop_from_mask=False,
+        image_crop_from_mask=None,
         branched=False,
         target_size=args.resize_size,
     )

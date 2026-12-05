@@ -271,7 +271,7 @@ class ClassificationTransforms(TransformMixin):
     target_spacing: tuple[float] | None = None
     resample_to: int | None = 0
     image_masking: bool = False
-    image_crop_from_mask: bool = False
+    image_crop_from_mask: str | None = None
     mask_key: str = None
     branched: bool = False
     possible_labels: tuple[int] = None
@@ -390,11 +390,15 @@ class ClassificationTransforms(TransformMixin):
         # to the whole image)
         if self.image_masking is True:
             transforms.append(ConvexHulld([self.mask_key]))
-        if self.image_crop_from_mask is True:
+        if self.image_crop_from_mask:
+            if self.image_crop_from_mask != self.mask_key:
+                transforms.append(
+                    monai.transforms.LoadImaged([self.image_crop_from_mask])
+                )
             transforms.append(
                 CropFromMaskd(
                     self.all_keys,
-                    mask_key=self.mask_key,
+                    mask_key=self.image_crop_from_mask,
                     output_size=self.crop_size_with_margin,
                 )
             )

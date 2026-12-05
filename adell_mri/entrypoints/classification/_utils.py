@@ -163,7 +163,7 @@ def create_transform_arguments(
         "keys": keys,
         "mask_key": mask_key,
         "image_masking": getattr(args, "image_masking", False),
-        "image_crop_from_mask": getattr(args, "image_crop_from_mask", False),
+        "image_crop_from_mask": getattr(args, "image_crop_from_mask", None),
         "clinical_feature_keys": (
             clinical_feature_keys if not use_deconfounding(args) else []
         ),

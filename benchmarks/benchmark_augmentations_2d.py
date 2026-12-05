@@ -5,9 +5,7 @@ sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import argparse
 import time
 
-import monai
 import numpy as np
-import torch
 from tqdm import tqdm
 
 from adell_mri.modules.augmentations import (
