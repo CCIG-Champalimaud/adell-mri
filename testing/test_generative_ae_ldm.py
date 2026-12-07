@@ -255,3 +255,121 @@ def test_ldm_generates_samples_without_dataset(dataset, tmp_path):
         ]
     )
     assert len(os.listdir(output_dir)) == 1
+
+
+@pytest.fixture
+def cond_dataset(dataset):
+    """
+    Extends the base fixture with an input image (``t2``) and a binary mask
+    (``mask``) per case, enabling concat conditioning.
+    """
+    dataset_json = os.path.join(dataset["root"], "dataset.json")
+    with open(dataset_json) as f:
+        records = json.load(f)
+    rng = np.random.default_rng(1)
+    for key, record in records.items():
+        t2_path = os.path.join(dataset["images"], f"{key}_t2.nii.gz")
+        mask_path = os.path.join(dataset["images"], f"{key}_mask.nii.gz")
+        nib.save(
+            nib.Nifti1Image(
+                rng.random((16, 16, 16)).astype(np.float32), np.eye(4)
+            ),
+            t2_path,
+        )
+        nib.save(
+            nib.Nifti1Image(
+                rng.integers(0, 2, (16, 16, 16)).astype(np.uint8), np.eye(4)
+            ),
+            mask_path,
+        )
+        record["t2"] = t2_path
+        record["mask"] = mask_path
+    with open(dataset_json, "w") as f:
+        json.dump(records, f)
+    return dataset
+
+
+def test_ldm_concat_conditioning_training_and_generation(
+    cond_dataset, tmp_path
+):
+    checkpoint_dir = str(tmp_path / "checkpoints")
+    os.makedirs(checkpoint_dir)
+
+    train_main(
+        [
+            *base_arguments(cond_dataset["ae_config"], cond_dataset),
+            "--model_type",
+            "ae",
+            "--checkpoint_dir",
+            checkpoint_dir,
+            "--checkpoint_name",
+            "smoke_cond",
+            "--ae_checkpoint_name",
+            "smoke_cond_ae",
+            "--metric_path",
+            str(tmp_path / "ae_metrics.csv"),
+        ]
+    )
+
+    # latent diffusion with concat conditioning: the input image and the
+    # one-hot encoded mask (2 classes) are resized to the latent size and
+    # concatenated to the latents (3 latent + 3 conditioning channels)
+    train_main(
+        [
+            *base_arguments(cond_dataset["ldm_config"], cond_dataset),
+            "--model_type",
+            "ldm",
+            "--input_image_keys",
+            "t2",
+            "--input_mask_keys",
+            "mask",
+            "--mask_classes",
+            "2",
+            "--checkpoint_dir",
+            checkpoint_dir,
+            "--checkpoint_name",
+            "smoke_cond",
+            "--ae_checkpoint_name",
+            "smoke_cond_ae",
+            "--ae_max_epochs",
+            "1",
+            "--diffusion_steps",
+            "4",
+            "--batch_size",
+            "2",
+            "--metric_path",
+            str(tmp_path / "ldm_metrics.csv"),
+        ]
+    )
+    ldm_checkpoint = os.path.join(checkpoint_dir, "smoke_cond_last.ckpt")
+    assert os.path.exists(ldm_checkpoint)
+
+    output_dir = str(tmp_path / "generated")
+    generate_main(
+        [
+            "--dataset_json",
+            cond_dataset["dataset"],
+            "--image_keys",
+            "t1",
+            "--checkpoint",
+            ldm_checkpoint,
+            "--output_path",
+            output_dir,
+            "--dev",
+            "cpu",
+            "--n_workers",
+            "0",
+            "--precision",
+            "32",
+            "--diffusion_steps",
+            "4",
+            "--batch_size",
+            "1",
+            "--skip_steps",
+            "2",
+        ]
+    )
+    generated = sorted(
+        name for name in os.listdir(output_dir) if name.endswith("_gen.mha")
+    )
+    assert len(generated) == 4

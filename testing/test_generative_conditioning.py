@@ -7,12 +7,16 @@ import nibabel as nib
 import numpy as np
 import pytest
 import torch
+import torch.nn.functional as F
 from monai.data import Dataset
 from monai.transforms import Compose
 
 from adell_mri.modules.config_parsing import parse_config_gan
 from adell_mri.modules.diffusion.inferer import DiffusionInfererSkipSteps
-from adell_mri.modules.diffusion.pl import DiffusionUNetPL
+from adell_mri.modules.diffusion.pl import (
+    DiffusionUNetPL,
+    resize_concat_condition,
+)
 from adell_mri.modules.gan.discriminator import Discriminator
 from adell_mri.modules.gan.pl import GANPL
 from adell_mri.modules.gan.unet_generator import UNetGenerator
@@ -184,6 +188,71 @@ def test_diffusionunetpl_concat_generate_image():
     # out_channels used for the pure-noise part
     out2 = model.generate_image(size=[16, 16], n=2, concat_condition=cond)
     assert list(out2.shape) == [2, 1, 16, 16]
+
+
+def test_resize_concat_condition():
+    x = torch.rand([2, 3, 16, 16])
+    # matching spatial shape: the tensor is returned unchanged
+    assert resize_concat_condition(x, (16, 16)) is x
+    y = resize_concat_condition(x, (8, 8))
+    assert list(y.shape) == [2, 3, 8, 8]
+
+
+def _latent_diffusion_model(in_channels, out_channels, concat_condition_key):
+    """
+    Diffusion model with a fake autoencoder attached (2x spatial
+    downsampling, doubling the number of channels), emulating the setup
+    used by latent diffusion models.
+    """
+    model = _diffusion_model(in_channels, out_channels, concat_condition_key)
+
+    def encode(images):
+        x = F.avg_pool2d(images, 2)
+        return torch.cat([x, x], dim=1)
+
+    def decode(latents):
+        x = F.interpolate(latents, scale_factor=2, mode="nearest")
+        return x.mean(dim=1, keepdim=True)
+
+    model.input_encoder = encode
+    model.output_decoder = decode
+    return model
+
+
+def test_diffusionunetpl_ldm_concat_training_step():
+    # latent channels (2) + conditioning channels (2)
+    model = _latent_diffusion_model(4, 2, "cat_conditioning")
+    batch = {
+        "image": torch.rand([4, 1, 32, 32]),
+        "cat_conditioning": torch.rand([4, 2, 32, 32]),
+    }
+    x, condition, concat_condition = model.unpack_batch(batch)
+    # latents at half resolution, conditioning resized (nearest) to match
+    assert list(x.shape) == [4, 2, 16, 16]
+    assert list(concat_condition.shape) == [4, 2, 16, 16]
+    assert concat_condition.dtype == x.dtype
+    loss = model.step(x, context=condition, concat_condition=concat_condition)
+    assert loss.ndim == 0
+    assert torch.isfinite(model.training_step(batch, 0))
+
+
+def test_diffusionunetpl_ldm_concat_generate_image():
+    model = _latent_diffusion_model(4, 2, "cat_conditioning").eval()
+    # conditioning provided at image resolution
+    cond = torch.zeros([2, 2, 32, 32])
+    out = model.generate_image(size=[16, 16], n=2, concat_condition=cond)
+    assert list(out.shape) == [2, 1, 32, 32]
+    assert torch.isfinite(out).all()
+
+
+def test_diffusionunetpl_concat_spatial_mismatch_raises():
+    model = _diffusion_model(3, 1, "cat_conditioning")
+    batch = {
+        "image": torch.rand([2, 1, 16, 16]),
+        "cat_conditioning": torch.rand([2, 2, 24, 24]),
+    }
+    with pytest.raises(ValueError):
+        model.unpack_batch(batch)
 
 
 def test_diffusionunetpl_mixed_conditioning_training_step():

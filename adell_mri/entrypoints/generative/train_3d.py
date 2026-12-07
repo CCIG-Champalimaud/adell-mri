@@ -430,14 +430,6 @@ def main(arguments):
             output_file.close()
             return
 
-        if (
-            args.input_image_keys is not None
-            or args.input_mask_keys is not None
-        ):
-            raise ValueError(
-                "concat conditioning is not supported for --model_type ldm; "
-                "use --cat_condition_keys or --num_condition_keys"
-            )
         latent_channels = autoencoder.latent_channels
         network_config["batch_size"] = return_first_not_none(
             args.batch_size, network_config.get("batch_size")
@@ -449,10 +441,12 @@ def main(arguments):
         network_config["cross_attention_dim"] = (
             256 if with_conditioning else None
         )
-        network_config["in_channels"] = latent_channels
+        network_config["in_channels"] = latent_channels + conditioning_channels
         network_config["out_channels"] = latent_channels
         network_config["spatial_dims"] = 3
-        input_image_key = None
+        input_image_key = (
+            "cat_conditioning" if conditioning_channels > 0 else None
+        )
 
     if recipe is not None:
         (

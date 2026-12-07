@@ -24,6 +24,34 @@ from adell_mri.utils.optimizer_factory import OPTIMIZER_EPS_DEFAULT
 from adell_mri.utils.torch_utils import get_global_rank, meta_tensors_to_tensors
 
 
+def resize_concat_condition(
+    concat_condition: torch.Tensor,
+    spatial_shape: tuple[int, ...] | list[int],
+) -> torch.Tensor:
+    """
+    Resizes channel-concatenated conditioning to a target spatial shape.
+
+    Uses nearest-neighbour interpolation, which is appropriate both for
+    input images used as spatial conditioning and for one-hot encoded masks.
+    For non-latent diffusion models the conditioning already matches the
+    image size and the input tensor is returned unchanged.
+
+    Args:
+        concat_condition (torch.Tensor): conditioning tensor with shape
+            ``(batch, channels, *spatial)``.
+        spatial_shape (tuple[int, ...] | list[int]): target spatial shape
+            (e.g. the spatial shape of the latents).
+
+    Returns:
+        torch.Tensor: conditioning tensor with the requested spatial shape.
+    """
+    if tuple(concat_condition.shape[2:]) == tuple(spatial_shape):
+        return concat_condition
+    return F.interpolate(
+        concat_condition, size=tuple(spatial_shape), mode="nearest"
+    )
+
+
 class DiffusionUNetPL(DiffusionModelUNet, pl.LightningModule):
     def __init__(
         self,
@@ -510,12 +538,30 @@ class DiffusionUNetPL(DiffusionModelUNet, pl.LightningModule):
         Returns:
             tuple[torch.Tensor, torch.Tensor, torch.Tensor]: tensor with input
                 image, embedded condition (if provided) and concatenated
-                conditioning channels (if provided).
+                conditioning channels (if provided). The concatenated
+                conditioning is expected at image resolution and is resized
+                with nearest-neighbour interpolation to the spatial size of
+                the (possibly latent) input before being returned.
         """
-        x = self.encode_latents(batch[self.image_key])
+        image = batch[self.image_key]
+        x = self.encode_latents(image)
         concat_condition = None
         if self.concat_condition_key is not None:
             concat_condition = batch[self.concat_condition_key]
+            if concat_condition.shape[2:] != image.shape[2:]:
+                raise ValueError(
+                    "the concatenated conditioning must have the same "
+                    "spatial size as the input image (got conditioning "
+                    "shape {} and image shape {}); check the "
+                    "crop_size/pad_size and input_image_keys/"
+                    "input_mask_keys settings".format(
+                        list(concat_condition.shape[2:]),
+                        list(image.shape[2:]),
+                    )
+                )
+            concat_condition = resize_concat_condition(
+                concat_condition, x.shape[2:]
+            ).to(device=x.device, dtype=x.dtype)
         if self.with_conditioning is True:
             uncondition = (
                 "all" if self.rng.random() < self.uncondition_proba else None
@@ -694,12 +740,20 @@ class DiffusionUNetPL(DiffusionModelUNet, pl.LightningModule):
                 the learned representation for non-conditional generation).
                 Defaults to None.
             guidance_strength (float, optional): strength of the classifier
-                guidance. Defaults to 1.0.
+                guidance. The effective guidance scale is
+                ``w = 1 + guidance_strength``, i.e. the prediction is
+                ``(1 + guidance_strength) * cond - guidance_strength * uncond``
+                (a linear combination of the conditional and non-conditional
+                model outputs); ``guidance_strength = 0`` corresponds to the
+                purely conditional model. Defaults to 1.0.
             concat_condition (torch.Tensor, optional): conditioning tensor
                 (e.g. concatenation of input images and one-hot encoded masks)
                 concatenated along the channel dimension of the sampled image.
                 Can be combined with ``cat_condition``/``num_condition`` for
-                mixed conditioning. Defaults to None.
+                mixed conditioning. If the tensor is provided at image
+                resolution (e.g. for latent diffusion), it is resized to
+                ``size`` with nearest-neighbour interpolation before being
+                used. Defaults to None.
             generator (torch.Generator | None, optional): generator used for
                 the initial noise and the reverse process. Defaults to None
                 (uses a generator seeded with the module seed).
@@ -758,6 +812,8 @@ class DiffusionUNetPL(DiffusionModelUNet, pl.LightningModule):
                 condition = condition.unsqueeze(1)
             if uncondition is not None and len(uncondition.shape) < 3:
                 uncondition = uncondition.unsqueeze(1)
+        if concat_condition is not None:
+            concat_condition = resize_concat_condition(concat_condition, size)
         sample = self.inferer.sample(
             input_noise=input_image,
             diffusion_model=self,
