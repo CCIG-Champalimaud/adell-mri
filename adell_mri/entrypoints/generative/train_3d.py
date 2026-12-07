@@ -192,12 +192,6 @@ def main(arguments):
         param_dict = get_params(args.params_from)
         args = merge_args(args, param_dict, sys.argv[1:])
 
-    if args.model_type not in ["diffusion", "gan", "ae", "ldm"]:
-        raise ValueError(
-            f"--model_type must be one of ['diffusion', 'gan', 'ae', 'ldm'], "
-            f"got '{args.model_type}'"
-        )
-
     g, rng = get_generator_and_rng(args.seed)
 
     accelerator, devices, strategy = get_devices(args.dev)
@@ -337,30 +331,24 @@ def main(arguments):
     train_list = data_dict.to_datalist(all_pids)
     transforms_eval = transform_factory.transforms()
 
-    if args.model_type in ["ae", "ldm"]:
-        val_fraction = args.val_from_train
-        if val_fraction is None:
-            val_fraction = 0.1
-            logger.info(
-                "No --val_from_train specified; using 10% for validation"
-            )
-        train_val, test_list = split_records(
-            train_list, args.test_from_train, args.seed
-        )
-        train_list, val_list = split_records(train_val, val_fraction, args.seed)
-        if len(val_list) == 0:
-            val_list = train_list
-        if len(test_list) == 0:
-            test_list = val_list
-        logger.info(
-            "Split sizes: train=%s, validation=%s, test=%s",
-            len(train_list),
-            len(val_list),
-            len(test_list),
-        )
-    else:
+    val_fraction = args.val_from_train
+    if val_fraction is None:
+        val_fraction = 0.1
+        logger.info("No --val_from_train specified; using 10% for validation")
+    train_val, test_list = split_records(
+        train_list, args.test_from_train, args.seed
+    )
+    train_list, val_list = split_records(train_val, val_fraction, args.seed)
+    if len(val_list) == 0:
         val_list = train_list
-        test_list = train_list
+    if len(test_list) == 0:
+        test_list = val_list
+    logger.info(
+        "Split sizes: train=%s, validation=%s, test=%s",
+        len(train_list),
+        len(val_list),
+        len(test_list),
+    )
 
     logger.info("Train set size=%s", len(train_list))
 
@@ -392,11 +380,6 @@ def main(arguments):
             network_config = compose(
                 args.config_file, "diffusion", args.overrides
             )
-            if "ae" not in network_config:
-                raise ValueError(
-                    "--model_type ldm requires an 'ae' section in "
-                    "--config_file"
-                )
             ae_config = parse_config_ae(
                 network_config,
                 args.image_keys,

@@ -298,6 +298,10 @@ def parse_config_ae(
         config = _load_yaml(config_file)
     else:
         config = dict(config_file)
+    if "ae" not in config:
+        raise ValueError(
+            "--model_type ldm requires an 'ae' section in " "--config_file"
+        )
     if "ae" in config and "model" not in config:
         config = dict(config["ae"])
     model_config = config.get("model")
