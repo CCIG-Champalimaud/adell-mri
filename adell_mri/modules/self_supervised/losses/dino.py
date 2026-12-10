@@ -207,8 +207,8 @@ class DinoLoss(torch.nn.Module):
         Forward pass.
 
         Args:
-            a (torch.Tensor): input tensor.
-            b (torch.Tensor): input tensor.
+            a (torch.Tensor): student input tensor.
+            b (torch.Tensor): teacher input tensor.
 
         Returns:
             torch.Tensor: loss.

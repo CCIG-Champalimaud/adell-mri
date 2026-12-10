@@ -458,7 +458,9 @@ argument_factory = {
         help="Uses mask_key to mask the rest of the image.",
     ),
     "image_crop_from_mask": dict(
-        action="store_true", default=None, help="Crops image using this key."
+        type=str,
+        default=None,
+        help="Crops image using this binarised mask key.",
     ),
     # testing/prediction specific
     "one_to_one": dict(
