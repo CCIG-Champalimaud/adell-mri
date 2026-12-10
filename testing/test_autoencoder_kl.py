@@ -34,9 +34,18 @@ def model_config():
 
 @pytest.mark.parametrize("model_class", MODEL_CLASSES)
 @pytest.mark.parametrize("strides", [(2, 1, 1), (2, 2, 1), (1, 2, 1)])
-def test_encode_decode_roundtrip(model_class, strides, model_config):
+@pytest.mark.parametrize("parallel_decoders", [False, True])
+def test_encode_decode_roundtrip(
+    model_class, strides, parallel_decoders: bool, model_config
+):
     torch.manual_seed(0)
-    model = model_class(**{**model_config, "strides": strides})
+    model = model_class(
+        **{
+            **model_config,
+            "strides": strides,
+            "parallel_decoders": parallel_decoders,
+        }
+    )
     x = torch.rand(2, 1, 32, 32)
     output = model(x)
     if model_class is VariationalAutoEncoder:

@@ -286,6 +286,7 @@ class StridedDecoder(nn.Module):
         include_fc: bool = True,
         use_combined_linear: bool = False,
         use_flash_attention: bool = False,
+        parallel_branches: bool = False,
     ) -> None:
         super().__init__()
         self.spatial_dims = spatial_dims
@@ -300,13 +301,28 @@ class StridedDecoder(nn.Module):
             _resolve_stride(stride, spatial_dims)
             for stride in reversed(strides)
         ]
+        self.with_nonlocal_attn = with_nonlocal_attn
+        self.use_convtranspose = use_convtranspose
+        self.include_fc = include_fc
+        self.use_combined_linear = use_combined_linear
+        self.use_flash_attention = use_flash_attention
+        self.parallel_branches = parallel_branches
 
-        reversed_channels = list(reversed(channels))
+        self._reversed_channels = list(reversed(channels))
+
+        if self.parallel_branches:
+            self.blocks = torch.nn.ModuleList(
+                [self.initialise_blocks(1) for _ in range(self.out_channels)]
+            )
+        else:
+            self.blocks = self.initialise_blocks(self.out_channels)
+
+    def initialise_blocks(self, out_channels: int):
         blocks: list[nn.Module] = [
             Convolution(
-                spatial_dims=spatial_dims,
-                in_channels=in_channels,
-                out_channels=reversed_channels[0],
+                spatial_dims=self.spatial_dims,
+                in_channels=self.in_channels,
+                out_channels=self._reversed_channels[0],
                 strides=1,
                 kernel_size=3,
                 padding=1,
@@ -314,49 +330,49 @@ class StridedDecoder(nn.Module):
             )
         ]
 
-        if with_nonlocal_attn:
+        if self.with_nonlocal_attn:
             blocks.extend(
                 [
                     AEKLResBlock(
-                        spatial_dims=spatial_dims,
-                        in_channels=reversed_channels[0],
-                        norm_num_groups=norm_num_groups,
-                        norm_eps=norm_eps,
-                        out_channels=reversed_channels[0],
+                        spatial_dims=self.spatial_dims,
+                        in_channels=self._reversed_channels[0],
+                        norm_num_groups=self.norm_num_groups,
+                        norm_eps=self.norm_eps,
+                        out_channels=self._reversed_channels[0],
                     ),
                     SpatialAttentionBlock(
-                        spatial_dims=spatial_dims,
-                        num_channels=reversed_channels[0],
-                        norm_num_groups=norm_num_groups,
-                        norm_eps=norm_eps,
-                        include_fc=include_fc,
-                        use_combined_linear=use_combined_linear,
-                        use_flash_attention=use_flash_attention,
+                        spatial_dims=self.spatial_dims,
+                        num_channels=self._reversed_channels[0],
+                        norm_num_groups=self.norm_num_groups,
+                        norm_eps=self.norm_eps,
+                        include_fc=self.include_fc,
+                        use_combined_linear=self.use_combined_linear,
+                        use_flash_attention=self.use_flash_attention,
                     ),
                     AEKLResBlock(
-                        spatial_dims=spatial_dims,
-                        in_channels=reversed_channels[0],
-                        norm_num_groups=norm_num_groups,
-                        norm_eps=norm_eps,
-                        out_channels=reversed_channels[0],
+                        spatial_dims=self.spatial_dims,
+                        in_channels=self._reversed_channels[0],
+                        norm_num_groups=self.norm_num_groups,
+                        norm_eps=self.norm_eps,
+                        out_channels=self._reversed_channels[0],
                     ),
                 ]
             )
 
-        reversed_attention_levels = list(reversed(attention_levels))
-        reversed_num_res_blocks = list(reversed(num_res_blocks))
-        block_out_ch = reversed_channels[0]
-        for i in range(len(reversed_channels)):
+        reversed_attention_levels = list(reversed(self.attention_levels))
+        reversed_num_res_blocks = list(reversed(self.num_res_blocks))
+        block_out_ch = self._reversed_channels[0]
+        for i in range(len(self._reversed_channels)):
             block_in_ch = block_out_ch
-            block_out_ch = reversed_channels[i]
+            block_out_ch = self._reversed_channels[i]
 
             for _ in range(reversed_num_res_blocks[i]):
                 blocks.append(
                     AEKLResBlock(
-                        spatial_dims=spatial_dims,
+                        spatial_dims=self.spatial_dims,
                         in_channels=block_in_ch,
-                        norm_num_groups=norm_num_groups,
-                        norm_eps=norm_eps,
+                        norm_num_groups=self.norm_num_groups,
+                        norm_eps=self.norm_eps,
                         out_channels=block_out_ch,
                     )
                 )
@@ -364,37 +380,37 @@ class StridedDecoder(nn.Module):
                 if reversed_attention_levels[i]:
                     blocks.append(
                         SpatialAttentionBlock(
-                            spatial_dims=spatial_dims,
+                            spatial_dims=self.spatial_dims,
                             num_channels=block_in_ch,
-                            norm_num_groups=norm_num_groups,
-                            norm_eps=norm_eps,
-                            include_fc=include_fc,
-                            use_combined_linear=use_combined_linear,
-                            use_flash_attention=use_flash_attention,
+                            norm_num_groups=self.norm_num_groups,
+                            norm_eps=self.norm_eps,
+                            include_fc=self.include_fc,
+                            use_combined_linear=self.use_combined_linear,
+                            use_flash_attention=self.use_flash_attention,
                         )
                     )
 
             if not _is_identity_stride(self.strides[i]):
                 blocks.append(
                     StridedUpsample(
-                        spatial_dims=spatial_dims,
+                        spatial_dims=self.spatial_dims,
                         in_channels=block_in_ch,
                         stride=self.strides[i],
-                        use_convtranspose=use_convtranspose,
+                        use_convtranspose=self.use_convtranspose,
                     )
                 )
 
         blocks.append(
             nn.GroupNorm(
-                num_groups=norm_num_groups,
+                num_groups=self.norm_num_groups,
                 num_channels=block_in_ch,
-                eps=norm_eps,
+                eps=self.norm_eps,
                 affine=True,
             )
         )
         blocks.append(
             Convolution(
-                spatial_dims=spatial_dims,
+                spatial_dims=self.spatial_dims,
                 in_channels=block_in_ch,
                 out_channels=out_channels,
                 strides=1,
@@ -404,9 +420,16 @@ class StridedDecoder(nn.Module):
             )
         )
 
-        self.blocks = nn.ModuleList(blocks)
+        return nn.ModuleList(blocks)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
+        if self.parallel_branches:
+            output = []
+            for block_set in self.blocks:
+                for block in block_set:
+                    x = block(x)
+                output.append(x)
+            return torch.cat(output, 1)
         for block in self.blocks:
             x = block(x)
         return x
@@ -437,6 +460,7 @@ class StridedAutoencoderKL(AutoencoderKL):
         use_combined_linear: bool = False,
         use_flash_attention: bool = False,
         output_activation: str | Callable = torch.nn.Identity,
+        parallel_decoders: bool = False,
     ) -> None:
         if isinstance(num_res_blocks, int):
             num_res_blocks = ensure_tuple_rep(num_res_blocks, len(num_channels))
@@ -454,6 +478,7 @@ class StridedAutoencoderKL(AutoencoderKL):
             _resolve_stride(stride, spatial_dims) for stride in strides
         ]
         self.block_out_channels = tuple(num_channels)
+        self.parallel_decoders = parallel_decoders
 
         super().__init__(
             spatial_dims=spatial_dims,
@@ -504,6 +529,7 @@ class StridedAutoencoderKL(AutoencoderKL):
             include_fc=include_fc,
             use_combined_linear=use_combined_linear,
             use_flash_attention=use_flash_attention,
+            parallel_branches=self.parallel_decoders,
         )
         self.latent_channels = latent_channels
 
