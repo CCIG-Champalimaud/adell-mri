@@ -30,6 +30,7 @@ def main(arguments):
         dest="net_type",
         choices=["resnet", "unet_encoder", "convnext", "vit"],
         help="Which network should be trained.",
+        required=True,
     )
     parser.add_argument(
         "--input_shape",
@@ -61,13 +62,6 @@ def main(arguments):
     parser.add_argument(
         "--forward_method_name", dest="forward_method_name", default="forward"
     )
-    parser.add_argument(
-        "--ema",
-        dest="ema",
-        action="store_true",
-        help="Triggers exponential moving average (redundant, for \
-            compatibility)",
-    )
 
     # training
     parser.add_argument(
@@ -93,7 +87,7 @@ def main(arguments):
             args.config_file,
             0.0,
             args.input_shape[0],
-            is_ijepa=args.ssl_method == "ijepa",
+            is_vit=args.ssl_method in ["ijepa", "dino", "ibot", "mae"],
         )
 
     if args.ssl_method == "ijepa":

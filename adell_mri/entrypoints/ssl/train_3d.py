@@ -136,10 +136,6 @@ def main(arguments):
             is_vit=args.ssl_method in ["ijepa", "dino", "ibot", "mae"],
         )
 
-    if (args.batch_size is not None) and (args.batch_size != "tune"):
-        network_config["batch_size"] = args.batch_size
-        network_config_correct["batch_size"] = args.batch_size
-
     if args.batch_size is not None:
         network_config["batch_size"] = args.batch_size
         network_config_correct["batch_size"] = args.batch_size
@@ -292,20 +288,12 @@ def main(arguments):
         optimizer_eps=optimizer_eps_from_precision(args.precision),
     )
 
-    if args.checkpoint is not None:
-        state_dict = torch.load(
-            args.checkpoint, map_location=args.dev, weights_only=False
-        )["state_dict"]
-        inc = ssl.load_state_dict(state_dict)
-
-    callbacks = [RichProgressBar()]
-
     if "cuda" in args.dev:
         ssl = ssl.to("cuda")
 
     if args.checkpoint is not None:
         state_dict = torch.load(
-            args.checkpoint, map_location=args.dev, weights_only=False
+            args.checkpoint[0], map_location=args.dev, weights_only=False
         )["state_dict"]
         inc = ssl.load_state_dict(state_dict)
         logger.debug("State dict loading result: %s", inc)

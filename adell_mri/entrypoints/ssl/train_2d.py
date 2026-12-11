@@ -71,7 +71,6 @@ def main(arguments):
             "different_crop",
             "target_spacing",
             "subsample_size",
-            "cache_rate",
             "precision",
             ("ssl_net_type", "net_type"),
             "batch_size",
@@ -363,7 +362,7 @@ def main(arguments):
 
     if args.checkpoint is not None:
         state_dict = torch.load(
-            args.checkpoint, map_location=args.dev, weights_only=False
+            args.checkpoint[0], map_location=args.dev, weights_only=False
         )["state_dict"]
         inc = ssl.load_state_dict(state_dict)
         logger.debug("%s", inc)
