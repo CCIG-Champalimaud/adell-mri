@@ -382,11 +382,9 @@ def main(arguments):
             cache_rate=args.cache_rate,
             num_workers=args.n_workers,
         )
-        train_dataset_no_aug = monai.data.CacheDataset(
+        train_dataset_no_aug = monai.data.Dataset(
             train_list,
             transforms_val,
-            cache_rate=args.cache_rate,
-            num_workers=args.n_workers,
         )
         train_dataset_val = monai.data.CacheDataset(
             train_val_list,
