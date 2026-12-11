@@ -41,8 +41,10 @@ def main(arguments):
             "dataset_json",
             "image_keys",
             "clinical_feature_keys",
+            "label_keys",
             "adc_keys",
             "mask_key",
+            "image_crop_from_mask",
             "n_classes",
             "filter_on_keys",
             "excluded_ids",
@@ -91,6 +93,9 @@ def main(arguments):
     presence_keys = args.image_keys + clinical_feature_keys
     if args.mask_key is not None:
         presence_keys.append(args.mask_key)
+    if args.image_crop_from_mask is not None:
+        presence_keys.append(args.image_crop_from_mask)
+
     data_dict.filter_dictionary(
         filters=args.filter_on_keys,
         filters_presence=presence_keys,
@@ -147,6 +152,7 @@ def main(arguments):
     transform_arguments = {
         "keys": keys,
         "mask_key": args.mask_key,
+        "image_crop_from_mask": args.image_crop_from_mask,
         "clinical_feature_keys": clinical_feature_keys,
         "adc_keys": adc_keys,
         "target_spacing": args.target_spacing,

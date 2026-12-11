@@ -129,6 +129,7 @@ def main(arguments):
             "correct_classification_bias",
             "batch_size",
             "learning_rate",
+            "precision",
             "spectral_norm_power_iterations",
         ]
     )
@@ -162,6 +163,8 @@ def main(arguments):
     presence_keys = args.image_keys + [args.label_keys] + clinical_feature_keys
     if args.mask_key is not None:
         presence_keys.append(args.mask_key)
+    if args.image_crop_from_mask is not None:
+        presence_keys.append(args.image_crop_from_mask)
 
     data_dict.apply_filters(**vars(args), presence_keys=presence_keys)
     data_dict.filter_dictionary(

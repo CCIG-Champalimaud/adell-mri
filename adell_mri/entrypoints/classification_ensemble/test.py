@@ -34,6 +34,8 @@ def main(arguments):
             "params_from",
             "dataset_json",
             "image_keys",
+            "mask_key",
+            "image_crop_from_mask",
             "clinical_feature_keys",
             "adc_keys",
             "label_keys",
@@ -93,11 +95,15 @@ def main(arguments):
     presence_keys = args.image_keys + [args.label_keys] + clinical_feature_keys
     if args.mask_key is not None:
         presence_keys.append(args.mask_key)
+    if args.image_crop_from_mask is not None:
+        presence_keys.append(args.image_crop_from_mask)
     data_dict.filter_dictionary(
         possible_labels=args.possible_labels,
         label_key=args.label_keys,
         filters=args.filter_on_keys,
         filters_presence=presence_keys,
+        fill_conditional=args.fill_conditional,
+        fill_missing_with_value=args.fill_missing_with_placeholder,
     )
     if len(clinical_feature_keys) > 0:
         data_dict.filter_dictionary(
@@ -169,6 +175,7 @@ def main(arguments):
     transform_arguments = {
         "keys": keys,
         "mask_key": args.mask_key,
+        "image_crop_from_mask": args.image_crop_from_mask,
         "clinical_feature_keys": clinical_feature_keys,
         "adc_keys": adc_keys,
         "target_spacing": args.target_spacing,
@@ -199,7 +206,12 @@ def main(arguments):
         ):
             logger.info("Cases(%s) = %s", u, c)
 
-        test_dataset = monai.data.Dataset(test_list, transforms_testing)
+        test_dataset = monai.data.CacheDataset(
+            test_list,
+            transforms_testing,
+            cache_rate=args.cache_rate,
+            num_workers=args.n_workers,
+        )
 
         # PL sometimes needs a little hint to detect GPUs.
         torch.ones([1]).to("cuda" if "cuda" in args.dev else "cpu")
@@ -224,6 +236,8 @@ def main(arguments):
         logger.info("Setting up testing...")
         batch_preprocessing = None  # noqa
 
+        if args.checkpoints is None:
+            raise ValueError("--test_checkpoints is required for testing")
         if args.one_to_one is True:
             checkpoint_list = [args.checkpoints[iteration]]
         else:
