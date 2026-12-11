@@ -381,7 +381,7 @@ argument_factory = {
     "batch_size": dict(type=int, default=None, help="Batch size"),
     "optimizer": dict(
         type=str,
-        default="str",
+        default="sgd",
         help="Specifies the optimizer used during training",
         choices=[k for k in OPTIMIZER_MATCH.keys()],
     ),

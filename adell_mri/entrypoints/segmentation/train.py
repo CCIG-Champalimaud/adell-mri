@@ -48,10 +48,6 @@ from adell_mri.utils.pl_utils import (
 )
 from adell_mri.utils.python_logging import get_logger as get_python_logger
 from adell_mri.utils.samplers import PartiallyRandomSampler, get_train_sampler
-from adell_mri.utils.sitk_utils import (
-    get_spacing_quantile,
-    spacing_values_from_dataset_json,
-)
 from adell_mri.utils.torch_utils import (
     get_generator_and_rng,
     get_global_rank,
@@ -97,7 +93,7 @@ def main(arguments):
             "cache_rate",
             "adc_keys",
             "t2_keys",
-            "target_spacing",
+            ("target_spacing", "target_spacing", {"required": True}),
             "resize_size",
             "resize_keys",
             "pad_size",
@@ -153,6 +149,7 @@ def main(arguments):
             "warmup_steps",
             ("class_weights", "class_weights", {"default": [1.0]}),
             "semi_supervised",
+            "spectral_norm_power_iterations",
         ]
     )
 
@@ -163,10 +160,10 @@ def main(arguments):
     accelerator, devices, strategy = get_devices(args.dev)
     dev = args.dev.split(":")[0]
 
-    if args.possible_labels == 2 or args.positive_labels is not None:
+    if len(args.possible_labels) == 2 or args.positive_labels is not None:
         n_classes = 2
     else:
-        n_classes = args.possible_labels
+        n_classes = len(args.possible_labels)
 
     keys = args.image_keys
     label_keys = args.mask_keys
@@ -254,11 +251,6 @@ def main(arguments):
     if args.semi_supervised is True:
         data_dict_ssl.apply_filters(**args_dict, presence_keys=keys)
 
-    if args.target_spacing[0] == "infer":
-        target_spacing_dict = spacing_values_from_dataset_json(
-            data_dict, key=keys[0], n_workers=args.n_workers
-        )
-
     all_pids = list(data_dict.keys())
 
     network_config, loss_keys = parse_config_unet(
@@ -321,12 +313,7 @@ def main(arguments):
                 if pid not in val_pids
             ]
 
-        if args.target_spacing[0] == "infer":
-            target_spacing = get_spacing_quantile(
-                {k: target_spacing_dict[k] for k in train_pids}
-            )
-        else:
-            target_spacing = [float(x) for x in args.target_spacing]
+        target_spacing = [float(x) for x in args.target_spacing]
 
         transform_arguments = {
             "all_keys": all_keys,

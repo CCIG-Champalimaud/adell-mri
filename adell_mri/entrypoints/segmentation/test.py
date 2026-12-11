@@ -65,7 +65,6 @@ def main(arguments):
             "target_spacing",
             "sliding_window_size",
             "flip",
-            "keep_largest_connected_component",
             "config_file",
             ("segmentation_net_type", "net_type"),
             "encoder_checkpoint",
@@ -84,10 +83,10 @@ def main(arguments):
 
     args = parser.parse_args(arguments)
 
-    if args.possible_labels == 2 or args.positive_labels is not None:
+    if len(args.possible_labels) == 2 or args.positive_labels is not None:
         n_classes = 2
     else:
-        n_classes = args.possible_labels
+        n_classes = len(args.possible_labels)
 
     keys = args.image_keys
     label_keys = args.mask_keys
@@ -248,6 +247,8 @@ def main(arguments):
         semi_supervised=False,
     )
 
+    if args.test_ids is None:
+        raise ValueError("--test_ids is required for testing")
     test_ids = parse_ids(args.test_ids)
     n_data = len(test_ids)
     all_metrics = []
@@ -262,6 +263,8 @@ def main(arguments):
             cache_rate=args.cache_rate,
         )
 
+        if args.checkpoint is None:
+            raise ValueError("--checkpoint is required for testing")
         if args.one_to_one is True:
             checkpoint_list = [args.checkpoint[test_idx]]
         else:

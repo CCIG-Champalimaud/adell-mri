@@ -67,7 +67,6 @@ def main(arguments):
             "checkpoint",
             "one_to_one",
             "dev",
-            "n_workers",
             "ensemble",
             "sliding_window_size",
             "flip",
@@ -86,10 +85,10 @@ def main(arguments):
 
     args = parser.parse_args(arguments)
 
-    if args.possible_labels == 2 or args.positive_labels is not None:
+    if len(args.possible_labels) == 2 or args.positive_labels is not None:
         n_classes = 2
     else:
-        n_classes = args.possible_labels
+        n_classes = len(args.possible_labels)
 
     keys = args.image_keys
 
@@ -265,6 +264,8 @@ def main(arguments):
             "image", transforms_preprocess
         )
 
+        if args.checkpoint is None:
+            raise ValueError("--checkpoint is required for prediction")
         if args.one_to_one is True:
             checkpoint_list = [args.checkpoint[pred_idx]]
         else:
@@ -292,7 +293,7 @@ def main(arguments):
             unet = unet.to(args.dev)
             unet.eval()
             if args.monte_carlo_dropout_iterations is not None:
-                assert args.prediction_mode == [
+                assert args.prediction_mode in [
                     "probs",
                     "logits",
                 ], "monte_carlo_dropout_iterations only supported for \

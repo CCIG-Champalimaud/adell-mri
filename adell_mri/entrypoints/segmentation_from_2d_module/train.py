@@ -42,10 +42,6 @@ from adell_mri.utils.pl_utils import (
 )
 from adell_mri.utils.python_logging import get_logger as get_python_logger
 from adell_mri.utils.samplers import PartiallyRandomSampler, get_train_sampler
-from adell_mri.utils.sitk_utils import (
-    get_spacing_quantile,
-    spacing_values_from_dataset_json,
-)
 from adell_mri.utils.torch_utils import get_generator_and_rng, get_global_rank
 
 torch.backends.cudnn.benchmark = True
@@ -72,7 +68,7 @@ def main(arguments):
             "dataset_json",
             "image_keys",
             "mask_image_keys",
-            "mask_keys",
+            ("mask_keys", "mask_keys", {"nargs": "+"}),
             "skip_keys",
             "skip_mask_keys",
             "feature_keys",
@@ -82,7 +78,7 @@ def main(arguments):
             "cache_rate",
             "adc_keys",
             "t2_keys",
-            "target_spacing",
+            ("target_spacing", "target_spacing", {"required": True}),
             "resize_size",
             "resize_keys",
             "pad_size",
@@ -91,14 +87,12 @@ def main(arguments):
             "n_crops",
             "possible_labels",
             "positive_labels",
-            "bottleneck_classification",
+            "missing_to_empty",
             "deep_supervision",
             "constant_ratio",
             "config_file",
             "module_path",
             ("segmentation_net_type", "net_type"),
-            "encoder_checkpoint",
-            "lr_encoder",
             "dev",
             "n_workers",
             "seed",
@@ -148,10 +142,10 @@ def main(arguments):
     accelerator, devices, strategy = get_devices(args.dev)
     dev = args.dev.split(":")[0]
 
-    if args.possible_labels == 2 or args.positive_labels is not None:
+    if len(args.possible_labels) == 2 or args.positive_labels is not None:
         n_classes = 2
     else:
-        n_classes = args.possible_labels
+        n_classes = len(args.possible_labels)
 
     keys = args.image_keys
     label_keys = args.mask_keys
@@ -191,11 +185,6 @@ def main(arguments):
         data_dict.filter_dictionary(filters_presence=all_keys_t)
 
     data_dict.apply_filters(**vars(args))
-
-    if args.target_spacing[0] == "infer":
-        target_spacing_dict = spacing_values_from_dataset_json(
-            data_dict, key=keys[0], n_workers=args.n_workers
-        )
 
     all_pids = [k for k in data_dict]
 
@@ -251,12 +240,7 @@ def main(arguments):
         train_val_list = [data_dict[pid] for pid in train_val_pids]
         val_list = [data_dict[pid] for pid in val_pids]
 
-        if args.target_spacing[0] == "infer":
-            target_spacing = get_spacing_quantile(
-                {k: target_spacing_dict[k] for k in train_pids}
-            )
-        else:
-            target_spacing = [float(x) for x in args.target_spacing]
+        target_spacing = [float(x) for x in args.target_spacing]
 
         transform_arguments = {
             "all_keys": all_keys,
@@ -269,7 +253,6 @@ def main(arguments):
             "intp_resampling_augmentations": intp_resampling_augmentations,
             "possible_labels": args.possible_labels,
             "positive_labels": args.positive_labels,
-            "adc_factor": args.adc_factor,
             "all_aux_keys": [],
             "resize_keys": resize_keys,
             "feature_keys": [],
@@ -577,6 +560,7 @@ def main(arguments):
             training_dataloader_call=train_loader_call,
             deep_supervision=args.deep_supervision,
             loss_params=loss_params,
+            picai_eval=args.picai_eval,
             **network_config_corr,
         )
         unet.module = torch.jit.freeze(unet.module)
