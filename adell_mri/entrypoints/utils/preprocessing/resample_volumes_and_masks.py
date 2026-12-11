@@ -68,6 +68,13 @@ def main(arguments):
         type=str,
         help="Path to output file (moved images)",
     )
+    parser.add_argument(
+        "--is_label",
+        dest="is_label",
+        action="store_true",
+        default=False,
+        help="First image is a label map (uses NN interpolation)",
+    )
 
     args = parser.parse_args(arguments)
 
@@ -78,39 +85,40 @@ def main(arguments):
         compiled_pattern = re.compile(pattern)
         image_paths = Path(args.image_path).rglob("*")
         image_paths = [
-            x for x in image_paths if compiled_pattern.search(x) is not None
+            x
+            for x in image_paths
+            if compiled_pattern.search(str(x)) is not None
         ]
         for image_path in image_paths:
-            identifier = id_pattern.match(image_path).group()
+            identifier = id_pattern.match(str(image_path)).group()
             if identifier not in path_dictionary:
                 path_dictionary[identifier] = {}
-            path_dictionary[identifier][pattern] = image_path
+            path_dictionary[identifier][pattern] = str(image_path)
 
     # getting image paths
     for pattern in args.mask_patterns:
         compiled_pattern = re.compile(pattern)
         mask_paths = Path(args.mask_path).rglob("*")
         mask_paths = [
-            x for x in mask_paths if compiled_pattern.search(x) is not None
+            x for x in mask_paths if compiled_pattern.search(str(x)) is not None
         ]
         for mask_path in mask_paths:
-            identifier = id_pattern.match(mask_path).group()
+            identifier = id_pattern.match(str(mask_path)).group()
             if identifier not in path_dictionary:
                 path_dictionary[identifier] = {}
             if "masks" not in path_dictionary[identifier]:
                 path_dictionary[identifier]["masks"] = []
-            path_dictionary[identifier]["masks"].append(mask_path)
+            path_dictionary[identifier]["masks"].append(str(mask_path))
 
     # removing cases where the first image pattern is not present
     new_path_dictionary = {}
     for identifier in path_dictionary:
         if args.image_patterns[0] in path_dictionary[identifier]:
             new_path_dictionary[identifier] = path_dictionary[identifier]
-    new_path_dictionary = path_dictionary
 
     # resampling to common space
     os.makedirs(args.output_path, exist_ok=True)
-    for identifier in tqdm(path_dictionary):
+    for identifier in tqdm(new_path_dictionary):
         output_base = os.path.join(args.output_path, identifier)
         os.makedirs(output_base, exist_ok=True)
         path_curr = path_dictionary[identifier][args.image_patterns[0]]
@@ -129,7 +137,7 @@ def main(arguments):
                 image, os.path.join(output_base, path_curr.split(os.sep)[-1])
             )
 
-        if "masks" in path_dictionary:
+        if "masks" in path_dictionary[identifier]:
             for mask_path in path_dictionary[identifier]["masks"]:
                 image = sitk.ReadImage(mask_path)
                 image = resample_image_to_target(image, fixed_image, True)

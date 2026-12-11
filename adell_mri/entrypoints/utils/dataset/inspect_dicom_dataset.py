@@ -25,12 +25,14 @@ def main(arguments):
     parser = argparse.ArgumentParser(description=desc)
 
     parser.add_argument(
-        "--json_path", dest="json_path", help="Path to DICOM dataset JSON"
+        "--json_path",
+        dest="json_path",
+        help="Path to JSON containing DICOM dataset",
     )
 
     args = parser.parse_args(arguments)
 
-    all_data = json.load(open(args.input_path))
+    all_data = json.load(open(args.json_path))
 
     for k in tqdm(all_data):
         for kk in all_data[k]:

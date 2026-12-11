@@ -45,6 +45,7 @@ def main(arguments):
     parser.add_argument(
         "--mask_pattern",
         dest="mask_pattern",
+        required=True,
         type=str,
         help="Pattern to folder containing labels",
     )
