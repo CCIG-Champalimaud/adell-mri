@@ -383,6 +383,8 @@ def main(arguments):
     presence_keys = list(args.image_keys)
     if args.mask_key is not None:
         presence_keys.append(args.mask_key)
+    if args.image_crop_from_mask is not None:
+        presence_keys.append(args.image_crop_from_mask)
     if args.cat_confounder_keys is not None:
         presence_keys.extend(args.cat_confounder_keys)
     if args.cont_confounder_keys is not None:
@@ -467,14 +469,16 @@ def main(arguments):
             cache_rate=args.cache_rate,
         )
 
+        if args.checkpoints is None:
+            raise ValueError("--prediction_checkpoints is required for explain")
         for checkpoint in args.checkpoints:
             logger.info("Loading checkpoint %s", checkpoint)
-            args.n_classes = args.n_classes
             network = create_classification_network(
                 args=args,
                 network_config=network_config,
                 input_keys=input_keys,
                 clinical_feature_keys=clinical_feature_keys,
+                n_classes=args.n_classes,
                 cat_vars=cat_vars,
                 cont_vars=cont_vars,
                 cat_key=cat_key,

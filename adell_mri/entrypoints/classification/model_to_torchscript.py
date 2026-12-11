@@ -82,13 +82,6 @@ def main(arguments):
         default="cat",
     )
     parser.add_argument(
-        "--dev",
-        dest="dev",
-        default="cpu",
-        help="Device for PyTorch training",
-        type=str,
-    )
-    parser.add_argument(
         "--cat_confounder_keys",
         dest="cat_confounder_keys",
         type=str,

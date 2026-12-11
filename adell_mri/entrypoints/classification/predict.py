@@ -109,6 +109,8 @@ def main(arguments):
     presence_keys = list(args.image_keys)
     if args.mask_key is not None:
         presence_keys.append(args.mask_key)
+    if args.image_crop_from_mask is not None:
+        presence_keys.append(args.image_crop_from_mask)
     if args.cat_confounder_keys is not None:
         presence_keys.extend(args.cat_confounder_keys)
     if args.cont_confounder_keys is not None:
