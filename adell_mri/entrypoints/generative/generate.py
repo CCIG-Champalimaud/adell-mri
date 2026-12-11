@@ -175,7 +175,6 @@ def main(arguments):
             "excluded_ids",
             "cache_rate",
             "subsample_size",
-            "target_spacing",
             "pad_size",
             "crop_size",
             ("config_file", "config_file", {"required": False}),
@@ -344,8 +343,8 @@ def main(arguments):
         if len(data_dict) == 0:
             raise Exception(
                 "No data available for prediction \
-                    (dataset={}; keys={}; labels={})".format(
-                    args.dataset_json, args.image_keys, args.label_keys
+                    (dataset={}; keys={})".format(
+                    args.dataset_json, args.image_keys
                 )
             )
 

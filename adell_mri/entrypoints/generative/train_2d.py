@@ -1,3 +1,4 @@
+import ast
 import json
 import sys
 
@@ -11,7 +12,7 @@ from adell_mri.entrypoints.assemble_args import Parser
 from adell_mri.entrypoints.cli_utils import fail
 from adell_mri.modules.config_parsing import parse_config_gan
 from adell_mri.modules.diffusion.recipes import DDPM_RECIPE
-from adell_mri.transform_factory import GenerationTransforms
+from adell_mri.transform_factory import GenerationTransforms, get_augmentations
 from adell_mri.utils.dicom_dataset import filter_dicom_dict_on_presence
 from adell_mri.utils.dicom_loader import DICOMDataset, SliceSampler
 from adell_mri.utils.generic_utils import safe_collate
@@ -244,6 +245,26 @@ def main(arguments):
         )
         network_config["out_channels"] = len(args.image_keys)
 
+    if recipe is not None:
+        (
+            scheduler_config,
+            diffusion_steps,
+            min_snr_gamma,
+            latent_std_decay,
+        ) = recipe.resolve(network_config, args.diffusion_steps)
+        for key in [
+            "scheduler",
+            "diffusion_steps",
+            "min_snr_gamma",
+            "latent_std_decay",
+        ]:
+            network_config.pop(key, None)
+        network_config.pop("reconstruction_weight", None)
+        network_config["min_snr_gamma"] = min_snr_gamma
+        network_config["seed"] = args.seed
+        if latent_std_decay is not None:
+            network_config["latent_std_decay"] = latent_std_decay
+
     transform_arguments = {
         "keys": all_image_keys,
         "image_keys": args.image_keys,
@@ -273,7 +294,21 @@ def main(arguments):
 
     logger.info("Training set size: %s", len(train_list))
 
-    transforms = monai.transforms.Compose(transform_factory.transforms())
+    augmentation_args = {
+        "augment": args.augment,
+        "image_keys": all_image_keys,
+        "t2_keys": all_image_keys,
+        "flip_axis": [0],
+        "data_range": (-1.0, 1.0),
+    } | (
+        ast.literal_eval(args.augment_args)
+        if args.augment_args is not None
+        else {}
+    )
+
+    transforms = monai.transforms.Compose(
+        transform_factory.transforms(get_augmentations(**augmentation_args))
+    )
     transforms.set_random_state(args.seed)
 
     train_dataset = DICOMDataset(train_list, transforms)
