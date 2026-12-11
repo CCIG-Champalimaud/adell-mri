@@ -425,7 +425,9 @@ class StridedDecoder(nn.Module):
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         if self.parallel_branches:
             output = []
+            input_x = x
             for block_set in self.blocks:
+                x = input_x
                 for block in block_set:
                     x = block(x)
                 output.append(x)
