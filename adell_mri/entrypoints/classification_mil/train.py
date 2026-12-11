@@ -94,7 +94,6 @@ def main(arguments):
             "excluded_ids_from_training_data",
             "checkpoint_dir",
             "checkpoint_name",
-            "checkpoint",
             "resume_from_last",
             "logger_type",
             "project_name",
@@ -174,7 +173,7 @@ def main(arguments):
         raise Exception(
             "No data available for training \
                 (dataset={}; keys={}; labels={})".format(
-                args.dataset_json, args.image_keys, args.label_keys()
+                args.dataset_json, args.image_keys, args.label_keys
             )
         )
 

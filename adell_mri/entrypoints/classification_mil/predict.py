@@ -109,7 +109,12 @@ def main(arguments):
         )
 
     keys = args.image_keys
-    adc_keys = []
+    adc_keys = args.adc_keys if args.adc_keys is not None else []
+    adc_keys = [k for k in adc_keys if k in keys]
+    if args.clinical_feature_keys is None:
+        clinical_feature_keys = []
+    else:
+        clinical_feature_keys = args.clinical_feature_keys
 
     network_config, _ = parse_config_2d_classifier_3d(args.config_file, 0.0)
 
@@ -139,7 +144,7 @@ def main(arguments):
         "possible_labels": None,
         "positive_labels": None,
         "label_key": None,
-        "clinical_feature_keys": [],
+        "clinical_feature_keys": clinical_feature_keys,
         "label_mode": label_mode,
     }
 
@@ -243,6 +248,7 @@ def main(arguments):
                         post_proc_fn,
                         extra_args,
                         process_features=False,
+                        include_tabular=len(clinical_feature_keys) > 0,
                         tta=args.tta,
                     )
                     accumulator.add(identifier, output)

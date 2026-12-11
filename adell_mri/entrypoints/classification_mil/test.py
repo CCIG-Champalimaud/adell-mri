@@ -8,6 +8,7 @@ from lightning.pytorch import Trainer
 
 from adell_mri.entrypoints.assemble_args import Parser
 from adell_mri.modules.classification.pl import (
+    AveragingEnsemblePL,
     MultipleInstanceClassifierPL,
     TransformableTransformerPL,
 )
@@ -70,7 +71,6 @@ def main(arguments):
     )
 
     args = parser.parse_args(arguments)
-    args = parser.parse_args(arguments)
 
     if args.params_from is not None:
         param_dict = get_params(args.params_from)
@@ -82,17 +82,28 @@ def main(arguments):
 
     data_dict = Dataset(args.dataset_json, rng=rng)
 
+    if args.clinical_feature_keys is None:
+        clinical_feature_keys = []
+    else:
+        clinical_feature_keys = args.clinical_feature_keys
+
     if args.excluded_ids is not None:
         data_dict.subsample_dataset(excluded_key_list=args.excluded_ids)
 
     data_dict.filter_dictionary(
-        filters_presence=args.image_keys + [args.label_keys],
+        filters_presence=args.image_keys
+        + [args.label_keys]
+        + clinical_feature_keys,
         possible_labels=args.possible_labels,
         label_key=args.label_keys,
         filters=args.filter_on_keys,
         fill_conditional=args.fill_conditional,
         fill_missing_with_value=args.fill_missing_with_placeholder,
     )
+    if len(clinical_feature_keys) > 0:
+        data_dict.filter_dictionary(
+            filters=[f"{k}!=nan" for k in clinical_feature_keys]
+        )
     data_dict.subsample_dataset(
         subsample_size=args.subsample_size,
         strata_key=args.label_keys,
@@ -109,7 +120,13 @@ def main(arguments):
         if isinstance(C, list):
             C = max(C)
         all_classes.append(str(C))
-    if args.positive_labels is None:
+    label_groups = None
+    if args.label_groups is not None:
+        n_classes = len(args.label_groups)
+        label_groups = [
+            label_group.split(",") for label_group in args.label_groups
+        ]
+    elif args.positive_labels is None:
         n_classes = len(args.possible_labels)
     else:
         n_classes = 2
@@ -122,7 +139,8 @@ def main(arguments):
         )
 
     keys = args.image_keys
-    adc_keys = []
+    adc_keys = args.adc_keys if args.adc_keys is not None else []
+    adc_keys = [k for k in adc_keys if k in keys]
 
     network_config, _ = parse_config_2d_classifier_3d(args.config_file, 0.0)
 
@@ -142,7 +160,7 @@ def main(arguments):
     all_pids = [k for k in data_dict]  # noqa
 
     logger.info("Setting up transforms...")
-    label_mode = "binary" if n_classes == 2 else "cat"
+    label_mode = "binary" if n_classes == 2 and label_groups is None else "cat"
     transform_arguments = {
         "keys": keys,
         "adc_keys": adc_keys,
@@ -154,7 +172,8 @@ def main(arguments):
         "possible_labels": args.possible_labels,
         "positive_labels": args.positive_labels,
         "label_key": args.label_keys,
-        "clinical_feature_keys": [],
+        "clinical_feature_keys": clinical_feature_keys,
+        "label_groups": label_groups,
         "label_mode": label_mode,
     }
 
@@ -186,10 +205,14 @@ def main(arguments):
             collate_fn=safe_collate,
         )
 
+        if args.checkpoints is None:
+            raise ValueError("--test_checkpoints is required for testing")
         if args.one_to_one is True:
             checkpoint_list = [args.checkpoints[iteration]]
         else:
             checkpoint_list = args.checkpoints
+
+        all_networks = []
         for checkpoint in checkpoint_list:
             logger.info(
                 "Iteration %s with checkpoint %s", iteration, checkpoint
@@ -238,6 +261,28 @@ def main(arguments):
             train_loader_call = None  # noqa
             load_checkpoint_to_model(network, checkpoint)
             network = network.eval().to(args.dev)
+            all_networks.append((checkpoint, network))
+
+        if args.ensemble is not None:
+            ensemble_network = AveragingEnsemblePL(
+                image_keys=["image"],
+                label_key="label",
+                networks=[n for _, n in all_networks],
+                n_classes=n_classes,
+                idx=0,
+                loss_fn=(
+                    torch.nn.BCEWithLogitsLoss()
+                    if n_classes == 2
+                    else torch.nn.CrossEntropyLoss()
+                ),
+            )
+            networks_to_test = [
+                ("ensemble", ensemble_network.eval().to(args.dev))
+            ]
+        else:
+            networks_to_test = all_networks
+
+        for checkpoint, network in networks_to_test:
             trainer = Trainer(accelerator=accelerator, devices=devices)
             test_metrics = trainer.test(
                 network,
