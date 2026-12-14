@@ -863,15 +863,16 @@ def main(arguments):
                 else []
             )
         )
-        # just for safety
-        del trainer
-        del train_dataset
-        del train_loader
-        del validation_dataset
-        del validation_loader
-        del train_dataset_val
-        del train_val_loader
-        del unet
+
+        del (
+            trainer,
+            train_dataset,
+            train_loader,
+            validation_dataset,
+            validation_loader,
+            train_dataset_val,
+            train_val_loader,
+            unet,
+        )
         if args.semi_supervised:
-            del train_semi_sl_dataset
-            del train_val_semi_sl_loader
+            del train_semi_sl_dataset, train_val_semi_sl_loader

@@ -666,11 +666,13 @@ def main(arguments):
                 train_val_loader,
             ]
         )
-        # just for safety
-        del trainer
-        del train_dataset
-        del train_loader
-        del validation_dataset
-        del validation_loader
-        del train_dataset_val
-        del train_val_loader
+
+        del (
+            trainer,
+            train_dataset,
+            train_loader,
+            validation_dataset,
+            validation_loader,
+            train_dataset_val,
+            train_val_loader,
+        )
