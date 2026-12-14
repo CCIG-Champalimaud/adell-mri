@@ -1,5 +1,4 @@
 import ast
-import gc
 import warnings
 
 import monai
@@ -45,6 +44,7 @@ from adell_mri.utils.pl_utils import (
     get_devices,
     get_logger,
     log_steps_per_epoch,
+    teardown_everything,
 )
 from adell_mri.utils.python_logging import get_logger as get_python_logger
 from adell_mri.utils.samplers import PartiallyRandomSampler, get_train_sampler
@@ -846,6 +846,23 @@ def main(arguments):
         csv_logger.write()
         logger.info("=" * 80)
 
+        teardown_everything(
+            [
+                trainer,
+                unet,
+                train_dataset,
+                train_loader,
+                validation_dataset,
+                validation_loader,
+                train_dataset_val,
+                train_val_loader,
+            ]
+            + (
+                [train_semi_sl_dataset, train_val_semi_sl_loader]
+                if args.semi_supervised is True
+                else []
+            )
+        )
         # just for safety
         del trainer
         del train_dataset
@@ -858,4 +875,3 @@ def main(arguments):
         if args.semi_supervised:
             del train_semi_sl_dataset
             del train_val_semi_sl_loader
-        gc.collect()

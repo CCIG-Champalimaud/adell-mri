@@ -37,6 +37,7 @@ from adell_mri.utils.pl_utils import (
     get_devices,
     get_logger,
     log_steps_per_epoch,
+    teardown_everything,
 )
 from adell_mri.utils.python_logging import get_logger as get_python_logger
 from adell_mri.utils.samplers import get_train_sampler
@@ -670,3 +671,27 @@ def main(arguments):
         logger.info("=" * 80)
         if args.delete_checkpoints is True:
             delete_checkpoints(trainer)
+
+        teardown_everything(
+            [
+                trainer,
+                network,
+                train_dataset,
+                train_dataset_no_aug,
+                train_dataset_val,
+                validation_dataset,
+                train_loader,
+                train_val_loader,
+                validation_loader,
+            ]
+        )
+        # just for safety
+        del trainer
+        del network
+        del train_dataset
+        del train_dataset_no_aug
+        del train_dataset_val
+        del validation_dataset
+        del train_loader
+        del train_val_loader
+        del validation_loader

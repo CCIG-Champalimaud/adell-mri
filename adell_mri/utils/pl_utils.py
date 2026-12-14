@@ -4,6 +4,7 @@ Lightning.
 """
 
 import atexit
+import gc
 import os
 from typing import Any, Dict, List, Tuple, Union
 
@@ -152,6 +153,146 @@ def delete_checkpoints(trainer: Trainer) -> None:
                     delete(ckpt_callback.best_model_path)
             if hasattr(ckpt_callback, "last_model_path"):
                 delete(ckpt_callback.last_model_path)
+
+
+def teardown_trainer(trainer: Trainer) -> None:
+    """
+    Teardown of a Lightning Trainer: finalizes its loggers, clears the
+    results of its loops and drops the references it holds to the model
+    and the datamodule.
+
+    Args:
+        trainer (Trainer): a Lightning Trainer object.
+    """
+    pl_loggers = getattr(trainer, "loggers", None)
+    if pl_loggers is None:
+        pl_loggers = []
+    elif not isinstance(pl_loggers, (list, tuple)):
+        pl_loggers = [pl_loggers]
+    for lg in pl_loggers:
+        try:
+            lg.finalize("success")
+        except Exception as e:
+            logger.warning("Could not finalize logger %s: %s", lg, e)
+    for loop_name in ("fit_loop", "validate_loop", "test_loop", "predict_loop"):
+        results = getattr(getattr(trainer, loop_name, None), "_results", None)
+        if results is not None:
+            try:
+                results.clear()
+            except Exception as e:
+                logger.warning(
+                    "Could not clear results of %s: %s", loop_name, e
+                )
+    for attr in ("model", "datamodule"):
+        try:
+            if getattr(trainer, attr, None) is not None:
+                setattr(trainer, attr, None)
+        except Exception as e:
+            logger.warning("Could not delete trainer.%s: %s", attr, e)
+
+
+def teardown_module(module: torch.nn.Module) -> None:
+    """
+    Teardown of a torch.nn.Module: clears gradients, drops the reference
+    to the Lightning Trainer (if any) and moves the module to the CPU so
+    that the GPU memory it occupies can be reclaimed.
+
+    Args:
+        module (torch.nn.Module): the module to be torn down.
+    """
+    try:
+        module.zero_grad(set_to_none=True)
+    except Exception as e:
+        logger.warning("Could not clear gradients of %s: %s", module, e)
+    if getattr(module, "trainer", None) is not None:
+        try:
+            module.trainer = None
+        except Exception:
+            pass
+    try:
+        module.to("cpu")
+    except Exception as e:
+        logger.warning("Could not move module %s to the CPU: %s", module, e)
+
+
+def teardown_dataloader(dataloader: Any) -> None:
+    """
+    Teardown of a dataloader: shuts down persistent worker processes and
+    closes any remaining resources. Also handles wrapped loaders (e.g.,
+    MONAI's ThreadDataLoader or Lightning's CombinedLoader).
+
+    Args:
+        dataloader (Any): the dataloader to be torn down.
+    """
+    candidates = [dataloader]
+    wrapped_loader = getattr(dataloader, "_loader", None)
+    if wrapped_loader is not None:
+        candidates.append(wrapped_loader)
+    for candidate in candidates:
+        iterator = getattr(candidate, "__dict__", {}).get("_iterator", None)
+        if iterator is not None:
+            shutdown_workers = getattr(iterator, "_shutdown_workers", None)
+            if callable(shutdown_workers):
+                try:
+                    shutdown_workers()
+                except Exception as e:
+                    logger.warning(
+                        "Could not shut down dataloader workers: %s", e
+                    )
+            try:
+                candidate._iterator = None
+            except Exception:
+                pass
+    close = getattr(dataloader, "close", None)
+    if callable(close):
+        try:
+            close()
+        except Exception as e:
+            logger.warning("Could not close dataloader %s: %s", dataloader, e)
+
+
+def teardown_everything(
+    objects: Union[List[Any], Tuple[Any, ...], Any]
+) -> None:
+    """
+    Convenience function to tear down objects created during a training
+    fold, e.g., after each cross-validation fold.
+
+    Performs the necessary teardown for each object in the given list:
+    trainers are finalized and their references to heavy objects are
+    dropped, modules are cleared of gradients and moved to the CPU,
+    dataloader workers are shut down and any remaining resources are
+    closed. Afterwards, the garbage collector is run and the CUDA cache
+    is emptied.
+
+    Note that the caller is still responsible for deleting its own
+    references to the objects (e.g., with `del`) so that their memory can
+    be reclaimed by the garbage collector.
+
+    Args:
+        objects (Union[List[Any], Tuple[Any, ...], Any]): list of objects
+            to be deleted (e.g., Trainers, LightningModules, Datasets,
+            DataLoaders, samplers). A single object is also accepted.
+    """
+    if not isinstance(objects, (list, tuple)):
+        objects = [objects]
+    for obj in objects:
+        if obj is None:
+            continue
+        try:
+            if isinstance(obj, Trainer):
+                teardown_trainer(obj)
+            elif isinstance(obj, torch.nn.Module):
+                teardown_module(obj)
+            else:
+                teardown_dataloader(obj)
+        except Exception as e:
+            logger.warning(
+                "Could not tear down object of type %s: %s", type(obj), e
+            )
+    gc.collect()
+    if torch.cuda.is_available() is True:
+        torch.cuda.empty_cache()
 
 
 def allocated_memory_per_gpu() -> Dict[int, int]:

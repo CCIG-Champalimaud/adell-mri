@@ -39,6 +39,7 @@ from adell_mri.utils.pl_utils import (
     get_devices,
     get_logger,
     log_steps_per_epoch,
+    teardown_everything,
 )
 from adell_mri.utils.python_logging import get_logger as get_python_logger
 from adell_mri.utils.samplers import get_train_sampler
@@ -658,9 +659,29 @@ def main(arguments):
                         logger.info(x)
             trainer.test_loop._results.clear()
 
+        teardown_everything(
+            [
+                trainer,
+                network,
+                train_dataset,
+                train_dataset_no_aug,
+                train_dataset_val,
+                validation_dataset,
+                train_loader,
+                train_val_loader,
+                validation_loader,
+                batch_preprocessing,
+            ]
+        )
+        # just for safety
+        del trainer
         del network
         del train_dataset
-        del train_loader
+        del train_dataset_no_aug
+        del train_dataset_val
         del validation_dataset
+        del train_loader
+        del train_val_loader
         del validation_loader
+        del batch_preprocessing
         del network_config["module"]
