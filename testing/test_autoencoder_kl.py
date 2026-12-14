@@ -176,6 +176,9 @@ def test_discriminator_spectral_norm(model_class, model_config):
     recon = model.unpack_output(output)[0]
     disc_losses = model.compute_discriminator_losses(x, recon.detach())
 
+    assert torch.isfinite(losses["adv_loss"])
+    assert torch.isfinite(disc_losses["disc_loss"])
+
 
 @pytest.mark.parametrize("model_class", MODEL_CLASSES)
 def test_discriminator_spectral_norm_only_applies_to_conv3d(
@@ -199,6 +202,63 @@ def test_discriminator_spectral_norm_only_applies_to_conv3d(
     assert len(convolutions) > 0
     assert all(isinstance(module, torch.nn.Conv3d) for module in convolutions)
     assert all("weight" in module.parametrizations for module in convolutions)
+
+
+@pytest.mark.parametrize("model_class", MODEL_CLASSES)
+def test_parallel_discriminators_create_one_per_channel(
+    model_class, model_config
+):
+    module_class = (
+        AutoEncoderPL
+        if model_class is AutoEncoder
+        else VariationalAutoEncoderPL
+    )
+    model = module_class(
+        **{**model_config, "in_channels": 2, "out_channels": 2},
+        loss_weights={"rec": 1.0, "adversarial": 0.025},
+        parallel_discriminators=True,
+    )
+
+    assert isinstance(model.discriminator, torch.nn.ModuleList)
+    assert len(model.discriminator) == 2
+    outputs = model.apply_discriminator(torch.rand(3, 2, 32, 32))
+    assert len(outputs) == 2
+    assert all(
+        model.discriminator_logits(output).shape[1] == 1 for output in outputs
+    )
+
+
+def test_parallel_discriminators_compute_losses(model_config):
+    model = AutoEncoderPL(
+        **{**model_config, "in_channels": 2, "out_channels": 2},
+        loss_weights={
+            "rec": 1.0,
+            "adversarial": 0.025,
+            "r1": 10.0,
+            "feature_matching": 2.0,
+        },
+        parallel_discriminators=True,
+    )
+    x = torch.rand(2, 2, 32, 32)
+
+    losses, output = model.compute_losses(x)
+    recon = model.unpack_output(output)[0]
+    disc_losses = model.compute_discriminator_losses(x, recon.detach())
+
+    assert torch.isfinite(losses["adv_loss"])
+    assert torch.isfinite(losses["feature_matching_loss"])
+    assert torch.isfinite(disc_losses["disc_loss"])
+    assert torch.isfinite(disc_losses["r1_penalty"])
+    assert len(model.configure_optimizers()[0]) == 2
+
+
+def test_parallel_discriminators_require_matching_channels(model_config):
+    with pytest.raises(ValueError):
+        AutoEncoderPL(
+            **{**model_config, "in_channels": 2, "out_channels": 1},
+            loss_weights={"rec": 1.0, "adversarial": 0.025},
+            parallel_discriminators=True,
+        )
 
 
 def test_feature_matching_uses_every_discriminator_output(model_config):

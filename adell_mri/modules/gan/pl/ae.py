@@ -54,6 +54,7 @@ class _AutoEncoderLossMixin:
         perceptual_kwargs: dict[str, Any] | None,
         spectrally_normalize_discriminator: bool = False,
         adversarial_criterion: str = "bce",
+        parallel_discriminators: bool = False,
     ) -> None:
         """
         Sets up the reconstruction, perceptual and adversarial losses.
@@ -75,10 +76,16 @@ class _AutoEncoderLossMixin:
             adversarial_criterion (str, optional): adversarial loss criterion,
                 either ``bce``, ``least_squares`` or ``hinge``. Defaults to
                 "bce".
+            parallel_discriminators (bool, optional): creates one independent
+                discriminator per input/output channel. Each discriminator
+                receives a single channel and outputs a single logit map.
+                Requires ``in_channels == out_channels``. Defaults to False.
 
         Raises:
             ValueError: if an unknown loss weight, an invalid reconstruction
-                loss or an unexpected argument is provided.
+                loss or an unexpected argument is provided, or if parallel
+                discriminators are requested for mismatched input and output
+                channel counts.
         """
         loss_weights = loss_weights or {}
         unknown = set(loss_weights) - set(DEFAULT_LOSS_WEIGHTS)
@@ -88,6 +95,13 @@ class _AutoEncoderLossMixin:
                 f"{sorted(DEFAULT_LOSS_WEIGHTS)}"
             )
         self.loss_weights = {**DEFAULT_LOSS_WEIGHTS, **loss_weights}
+        self.parallel_discriminators = parallel_discriminators
+        if parallel_discriminators and self.in_channels != self.out_channels:
+            raise ValueError(
+                "parallel_discriminators requires in_channels and "
+                "out_channels to match, got "
+                f"{self.in_channels} and {self.out_channels}"
+            )
         if rec_loss not in ["mse", "l1"]:
             raise ValueError(
                 f"rec_loss must be either 'mse' or 'l1', got '{rec_loss}'"
@@ -124,7 +138,6 @@ class _AutoEncoderLossMixin:
         if self.loss_weights["adversarial"] > 0.0:
             try:
                 from monai.losses import PatchAdversarialLoss
-                from monai.networks.nets import PatchDiscriminator
             except ImportError as exc:
                 raise ImportError(
                     "PatchAdversarialLoss requires the generative package"
@@ -146,7 +159,20 @@ class _AutoEncoderLossMixin:
                 "padding": 1,
             }
             disc_config.update(discriminator_config)
-            self.discriminator = StridedPatchDiscriminator(**disc_config)
+            if parallel_discriminators:
+                branch_config = {
+                    **disc_config,
+                    "in_channels": 1,
+                    "out_channels": 1,
+                }
+                self.discriminator = torch.nn.ModuleList(
+                    [
+                        StridedPatchDiscriminator(**branch_config)
+                        for _ in range(self.out_channels)
+                    ]
+                )
+            else:
+                self.discriminator = StridedPatchDiscriminator(**disc_config)
             if spectrally_normalize_discriminator:
                 for module in self.discriminator.modules():
                     if isinstance(module, torch.nn.Conv3d):
@@ -286,6 +312,66 @@ class _AutoEncoderLossMixin:
                 for_discriminator=for_discriminator,
             )
 
+    def apply_discriminator(
+        self, x: torch.Tensor
+    ) -> list[torch.Tensor | list[torch.Tensor] | tuple]:
+        """
+        Applies the discriminator(s) to an input image.
+
+        When ``parallel_discriminators`` is enabled, each discriminator is
+        applied to a single channel of ``x``. Otherwise a single discriminator
+        is applied to the whole input.
+
+        Args:
+            x (torch.Tensor): input image.
+
+        Returns:
+            list[torch.Tensor | list[torch.Tensor] | tuple]: one output per
+                discriminator.
+        """
+        if self.parallel_discriminators:
+            return [
+                discriminator(x[:, index : index + 1])
+                for index, discriminator in enumerate(self.discriminator)
+            ]
+        return [self.discriminator(x)]
+
+    @staticmethod
+    def discriminator_logits(
+        outputs: torch.Tensor | list[torch.Tensor] | tuple,
+    ) -> torch.Tensor:
+        """
+        Extracts the logits from a discriminator output.
+
+        Args:
+            outputs (torch.Tensor | list[torch.Tensor] | tuple): discriminator
+                output.
+
+        Returns:
+            torch.Tensor: discriminator logits.
+        """
+        if isinstance(outputs, (list, tuple)):
+            return outputs[-1]
+        return outputs
+
+    @staticmethod
+    def discriminator_features(
+        outputs: torch.Tensor | list[torch.Tensor] | tuple,
+    ) -> torch.Tensor | list[torch.Tensor] | tuple:
+        """
+        Extracts the intermediate features from a discriminator output.
+
+        Args:
+            outputs (torch.Tensor | list[torch.Tensor] | tuple): discriminator
+                output.
+
+        Returns:
+            torch.Tensor | list[torch.Tensor] | tuple: discriminator features.
+        """
+        if isinstance(outputs, (list, tuple)) and len(outputs) > 1:
+            return outputs[:-1]
+        return outputs
+
     def compute_losses(
         self,
         x: torch.Tensor,
@@ -326,34 +412,28 @@ class _AutoEncoderLossMixin:
             and self.discriminator is not None
             and self.adversarial_loss is not None
         ):
-            fake_outputs = self.discriminator(recon)
-            logits_fake = (
-                fake_outputs[-1]
-                if isinstance(fake_outputs, (list, tuple))
-                else fake_outputs
-            )
-            losses["adv_loss"] = self.compute_adversarial_loss(
-                logits_fake, target_is_real=True, for_discriminator=False
-            )
+            fake_outputs = self.apply_discriminator(recon)
+            adversarial_losses = [
+                self.compute_adversarial_loss(
+                    self.discriminator_logits(outputs),
+                    target_is_real=True,
+                    for_discriminator=False,
+                )
+                for outputs in fake_outputs
+            ]
+            losses["adv_loss"] = torch.stack(adversarial_losses).mean()
             if self.loss_weights["feature_matching"] > 0.0:
-                fake_features = (
-                    fake_outputs[:-1]
-                    if isinstance(fake_outputs, (list, tuple))
-                    and len(fake_outputs) > 1
-                    else fake_outputs
-                )
-                real_outputs = self.discriminator(x)
-                real_features = (
-                    real_outputs[:-1]
-                    if isinstance(real_outputs, (list, tuple))
-                    and len(real_outputs) > 1
-                    else real_outputs
-                )
-                losses[
-                    "feature_matching_loss"
-                ] = self.compute_feature_matching_loss(
-                    fake_features, real_features
-                )
+                real_outputs = self.apply_discriminator(x)
+                feature_matching_losses = [
+                    self.compute_feature_matching_loss(
+                        self.discriminator_features(fake),
+                        self.discriminator_features(real),
+                    )
+                    for fake, real in zip(fake_outputs, real_outputs)
+                ]
+                losses["feature_matching_loss"] = torch.stack(
+                    feature_matching_losses
+                ).mean()
         total = []
         for key, value in losses.items():
             if key not in LOSS_WEIGHT_KEYS:
@@ -426,34 +506,48 @@ class _AutoEncoderLossMixin:
         Returns:
             dict[str, torch.Tensor]: dictionary with the discriminator loss.
         """
-        fake_outputs = self.discriminator(recon)
-        real_outputs = self.discriminator(x)
-        logits_fake = (
-            fake_outputs[-1]
-            if isinstance(fake_outputs, (list, tuple))
-            else fake_outputs
-        )
-        logits_real = (
-            real_outputs[-1]
-            if isinstance(real_outputs, (list, tuple))
-            else real_outputs
-        )
-        loss_fake = self.compute_adversarial_loss(
-            logits_fake, target_is_real=False, for_discriminator=True
-        )
-        loss_real = self.compute_adversarial_loss(
-            logits_real, target_is_real=True, for_discriminator=True
-        )
-        total_loss = 0.5 * (loss_fake + loss_real)
-        losses = {}
+        fake_outputs = self.apply_discriminator(recon)
+        real_outputs = self.apply_discriminator(x)
+        if self.parallel_discriminators:
+            real_samples = [
+                x[:, index : index + 1]
+                for index in range(len(self.discriminator))
+            ]
+            discriminators = list(self.discriminator)
+        else:
+            real_samples = [x]
+            discriminators = [self.discriminator]
 
+        discriminator_losses = []
+        r1_penalties = []
         r1_lambda = self.loss_weights["r1"]
-        if r1_lambda > 0.0:
-            r1_penalty = compute_gradient_penalty_r1(
-                real_samples=x,
-                discriminator=self.discriminator,
+        for fake, real, samples, discriminator in zip(
+            fake_outputs, real_outputs, real_samples, discriminators
+        ):
+            loss_fake = self.compute_adversarial_loss(
+                self.discriminator_logits(fake),
+                target_is_real=False,
+                for_discriminator=True,
             )
-            weighted_r1 = r1_lambda * r1_penalty
+            loss_real = self.compute_adversarial_loss(
+                self.discriminator_logits(real),
+                target_is_real=True,
+                for_discriminator=True,
+            )
+            discriminator_losses.append(0.5 * (loss_fake + loss_real))
+            if r1_lambda > 0.0:
+                r1_penalties.append(
+                    r1_lambda
+                    * compute_gradient_penalty_r1(
+                        real_samples=samples,
+                        discriminator=discriminator,
+                    )
+                )
+
+        losses = {}
+        total_loss = torch.stack(discriminator_losses).mean()
+        if len(r1_penalties) > 0:
+            weighted_r1 = torch.stack(r1_penalties).mean()
             losses["r1_penalty"] = weighted_r1
             total_loss = total_loss + weighted_r1
 
@@ -741,6 +835,7 @@ class AutoEncoderPL(_AutoEncoderLossMixin, AutoEncoder, pl.LightningModule):
         discriminator_update_every_n_steps: int = 1,
         spectrally_normalize_discriminator: bool = False,
         adversarial_criterion: str = "bce",
+        parallel_discriminators: bool = False,
         *args,
         **kwargs,
     ):
@@ -795,6 +890,10 @@ class AutoEncoderPL(_AutoEncoderLossMixin, AutoEncoder, pl.LightningModule):
                 discriminator. Defaults to False.
             adversarial_criterion (str, optional): adversarial loss criterion,
                 either ``bce`` or ``hinge``. Defaults to "bce".
+            parallel_discriminators (bool, optional): creates one independent
+                discriminator per input/output channel. Each discriminator
+                receives a single channel and outputs a single logit map.
+                Requires ``in_channels == out_channels``. Defaults to False.
             *args: positional arguments passed to :class:`AutoEncoder`.
             **kwargs: keyword arguments passed to :class:`AutoEncoder`.
         """
@@ -827,6 +926,7 @@ class AutoEncoderPL(_AutoEncoderLossMixin, AutoEncoder, pl.LightningModule):
             perceptual_kwargs,
             spectrally_normalize_discriminator,
             adversarial_criterion,
+            parallel_discriminators,
         )
         self.init_routine()
 
@@ -861,6 +961,7 @@ class VariationalAutoEncoderPL(
         discriminator_update_every_n_steps: int = 1,
         spectrally_normalize_discriminator: bool = False,
         adversarial_criterion: str = "bce",
+        parallel_discriminators: bool = False,
         *args,
         **kwargs,
     ):
@@ -917,6 +1018,10 @@ class VariationalAutoEncoderPL(
                 discriminator. Defaults to False.
             adversarial_criterion (str, optional): adversarial loss criterion,
                 either ``bce`` or ``hinge``. Defaults to "bce".
+            parallel_discriminators (bool, optional): creates one independent
+                discriminator per input/output channel. Each discriminator
+                receives a single channel and outputs a single logit map.
+                Requires ``in_channels == out_channels``. Defaults to False.
             *args: positional arguments passed to
                 :class:`VariationalAutoEncoder`.
             **kwargs: keyword arguments passed to
@@ -954,5 +1059,6 @@ class VariationalAutoEncoderPL(
             perceptual_kwargs,
             spectrally_normalize_discriminator,
             adversarial_criterion,
+            parallel_discriminators,
         )
         self.init_routine()
