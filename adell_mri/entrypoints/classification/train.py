@@ -13,6 +13,7 @@ from lightning.pytorch.callbacks import (
 )
 from sklearn.model_selection import StratifiedKFold, train_test_split
 
+from adell_mri.constants import PREFETCH_FACTOR
 from adell_mri.entrypoints.assemble_args import Parser
 from adell_mri.entrypoints.classification._utils import (
     configure_loss_fn,
@@ -470,7 +471,7 @@ def main(arguments):
 
         def train_loader_call(augment: bool = True):
             return monai.data.ThreadDataLoader(
-                train_dataset if augment else train_dataset_no_aug,
+                train_dataset if augment else train_dataset_no_aug,  # noqa
                 batch_size=bs,
                 shuffle=False,
                 num_workers=n_workers,
@@ -480,7 +481,7 @@ def main(arguments):
                 sampler=sampler,
                 persistent_workers=args.n_workers > 0,
                 drop_last=True,
-                prefetch_factor=8,
+                prefetch_factor=PREFETCH_FACTOR,
             )
 
         train_loader = train_loader_call()

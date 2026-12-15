@@ -9,6 +9,7 @@ from lightning.pytorch.callbacks import EarlyStopping, RichProgressBar
 from sklearn.model_selection import KFold, train_test_split
 from tqdm import tqdm
 
+from adell_mri.constants import PREFETCH_FACTOR
 from adell_mri.entrypoints.assemble_args import Parser
 from adell_mri.modules.config_parsing import parse_config_unet
 from adell_mri.modules.layers.adn_fn import get_adn_fn
@@ -467,7 +468,7 @@ def main(arguments):
                 pin_memory=True,
                 persistent_workers=True,
                 drop_last=True,
-                prefetch_factor=8,
+                prefetch_factor=PREFETCH_FACTOR,
             )
 
         train_loader = train_loader_call(bs)

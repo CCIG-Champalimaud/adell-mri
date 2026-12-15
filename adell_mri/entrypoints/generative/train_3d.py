@@ -8,6 +8,7 @@ from lightning.pytorch import Trainer
 from lightning.pytorch.callbacks import RichProgressBar
 from sklearn.model_selection import GroupShuffleSplit, train_test_split
 
+from adell_mri.constants import PREFETCH_FACTOR
 from adell_mri.entrypoints.assemble_args import Parser
 from adell_mri.entrypoints.generative.autoencoder import (
     attach_autoencoder,
@@ -570,7 +571,7 @@ def main(arguments):
         }
         if n_workers > 0:
             loader_kwargs["persistent_workers"] = True
-            loader_kwargs["prefetch_factor"] = 8
+            loader_kwargs["prefetch_factor"] = PREFETCH_FACTOR
         return monai.data.ThreadDataLoader(train_dataset, **loader_kwargs)
 
     train_loader = train_loader_call(bs)

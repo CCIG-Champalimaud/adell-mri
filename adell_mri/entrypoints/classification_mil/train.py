@@ -12,6 +12,7 @@ from lightning.pytorch.callbacks import (
 )
 from sklearn.model_selection import StratifiedKFold, train_test_split
 
+from adell_mri.constants import PREFETCH_FACTOR
 from adell_mri.entrypoints.assemble_args import Parser
 from adell_mri.modules.classification.pl import (
     MultipleInstanceClassifierPL,
@@ -436,7 +437,7 @@ def main(arguments):
                 sampler=sampler,
                 persistent_workers=args.n_workers > 0,
                 drop_last=True,
-                prefetch_factor=8,
+                prefetch_factor=PREFETCH_FACTOR,
             )
 
         train_loader = train_loader_call()

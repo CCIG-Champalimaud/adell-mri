@@ -7,6 +7,7 @@ import torch
 from lightning.pytorch import Trainer
 from lightning.pytorch.callbacks import RichProgressBar
 
+from adell_mri.constants import PREFETCH_FACTOR
 from adell_mri.entrypoints.assemble_args import Parser
 from adell_mri.entrypoints.cli_utils import fail
 from adell_mri.modules.config_parsing import parse_config_ssl, parse_config_unet
@@ -253,7 +254,7 @@ def main(arguments):
             pin_memory=True,
             persistent_workers=n_workers > 1,
             drop_last=True,
-            prefetch_factor=8,
+            prefetch_factor=PREFETCH_FACTOR,
         )
 
     train_loader = train_loader_call(bs, False)

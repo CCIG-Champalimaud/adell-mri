@@ -12,6 +12,7 @@ import torch
 from lightning.pytorch import Trainer
 from lightning.pytorch.callbacks import RichProgressBar
 
+from adell_mri.constants import PREFETCH_FACTOR
 from adell_mri.modules.gan.pl.ae import AutoEncoderPL, VariationalAutoEncoderPL
 from adell_mri.utils.generic_utils import safe_collate
 from adell_mri.utils.pl_callbacks import EMACallback, SetSamplerEpoch
@@ -283,7 +284,7 @@ def make_autoencoder_loader(
         kwargs["shuffle"] = False
     if n_workers > 0:
         kwargs["persistent_workers"] = True
-        kwargs["prefetch_factor"] = 8
+        kwargs["prefetch_factor"] = PREFETCH_FACTOR
     return monai.data.ThreadDataLoader(dataset, **kwargs)
 
 

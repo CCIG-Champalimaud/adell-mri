@@ -9,6 +9,7 @@ from lightning.pytorch import Trainer
 from lightning.pytorch.callbacks import EarlyStopping, RichProgressBar
 from sklearn.model_selection import StratifiedKFold, train_test_split
 
+from adell_mri.constants import PREFETCH_FACTOR
 from adell_mri.entrypoints.assemble_args import Parser
 from adell_mri.modules.classification.pl import GenericEnsemblePL
 from adell_mri.modules.config_parsing import (
@@ -388,12 +389,7 @@ def main(arguments):
             cache_rate=args.cache_rate,
             num_workers=args.n_workers,
         )
-        train_dataset_no_aug = monai.data.CacheDataset(
-            train_list,
-            transforms_val,
-            cache_rate=args.cache_rate,
-            num_workers=args.n_workers,
-        )
+        train_dataset_no_aug = monai.data.Dataset(train_list, transforms_val)
         train_dataset_val = monai.data.CacheDataset(
             train_val_list,
             transforms_val,
@@ -488,7 +484,7 @@ def main(arguments):
 
         def train_loader_call(augment: bool = True):
             return monai.data.ThreadDataLoader(
-                train_dataset if augment else train_dataset_no_aug,
+                train_dataset if augment else train_dataset_no_aug,  # noqa
                 batch_size=bs,
                 shuffle=False,
                 num_workers=n_workers,
@@ -498,7 +494,7 @@ def main(arguments):
                 sampler=sampler,
                 persistent_workers=args.n_workers > 0,
                 drop_last=True,
-                prefetch_factor=8,
+                prefetch_factor=PREFETCH_FACTOR,
             )
 
         train_loader = train_loader_call()
@@ -734,7 +730,7 @@ def main(arguments):
                 validation_loader,
             ]
         )
-        # just for safety
+
         del (
             trainer,
             ensemble,
