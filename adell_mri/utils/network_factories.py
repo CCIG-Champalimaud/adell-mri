@@ -184,7 +184,8 @@ def get_classification_network(
         start_decay (int): the number of steps to start decaying the learning rate.
         crop_size (int): the size of the crop.
         clinical_feature_means (torch.Tensor): the means of the clinical features.
-        clinical_feature_stds (torch.Tensor): the standard deviations of the clinical features.
+        clinical_feature_stds (torch.Tensor): the standard deviations of the
+            clinical features.
         label_smoothing (float): the label smoothing parameter.
         mixup_alpha (float): the mixup alpha parameter.
         partial_mixup (float): the partial mixup parameter.
@@ -1425,14 +1426,10 @@ def initialise_ssl_from_ckpt(
             state_dict (dict): the state dictionary with model arguments.
         """
         if LOAD_SSL_CHECKPOINT is True:
-            logger.info(
-                f"Loading state dict (LOAD_SSL_CHECKPOINT is {LOAD_SSL_CHECKPOINT})"
-            )
+            logger.info("Loading state dict")
             encoder.load_state_dict(state_dict, strict=False)
         else:
-            logger.info(
-                f"Skipping state dict loading (LOAD_SSL_CHECKPOINT is {LOAD_SSL_CHECKPOINT})"
-            )
+            logger.info("Skipping state dict loading")
 
     checkpoint = torch.load(
         checkpoint_path, map_location=device, weights_only=False
@@ -1578,7 +1575,8 @@ def get_generative_network(
     Args:
         network_config (dict[str, Any]): the configuration of the network.
         scheduler_config (dict[str, Any]): the configuration of the scheduler.
-        categorical_specification (list[list[str] | int]): the categorical specification.
+        categorical_specification (list[list[str] | int]): the categorical
+            specification.
         numerical_specification (int): the numerical specification.
         uncondition_proba (float): the uncondition probability.
         train_loader_call (Callable): the training data loader.
@@ -1673,12 +1671,15 @@ def get_gan_network(
     Args:
         network_config (dict[str, Any]): the configuration of the network.
         generator_config (dict[str, Any]): the configuration of the generator.
-        discriminator_config (dict[str, Any]): the configuration of the discriminator.
+        discriminator_config (dict[str, Any]): the configuration of the
+            discriminator.
         training_dataloader_call (Callable): the training data loader.
         input_image_key (str): the key corresponding to the input image.
-        categorical_specification (list[list[str] | int] | None): the categorical specification.
+        categorical_specification (list[list[str] | int] | None): the
+            categorical specification.
         numerical_specification (int | None): the numerical specification.
-        numerical_moments (tuple[list[float], list[float]] | None): the numerical moments.
+        numerical_moments (tuple[list[float], list[float]] | None): the
+            numerical moments.
         max_epochs (int): the maximum number of epochs.
         steps_per_epoch (int): the number of steps per epoch.
         pct_start (int): the percentage of steps for warm-up.

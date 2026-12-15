@@ -1,3 +1,60 @@
-from adell_mri.modules.self_supervised.jepa import *
-from adell_mri.modules.self_supervised.losses import *
-from adell_mri.modules.self_supervised.pl import *
+from adell_mri.modules.self_supervised.jepa import IJEPA, IJEPAPredictor
+from adell_mri.modules.self_supervised.losses import (
+    BarlowTwinsLoss,
+    ContrastiveDistanceLoss,
+    DinoLoss,
+    KLDivergence,
+    KoLeoLoss,
+    NTXentLoss,
+    VICRegLocalLoss,
+    VICRegLoss,
+    barlow_twins_loss,
+    byol_loss,
+    cos_dist,
+    cos_sim,
+    pearson_corr,
+    simsiam_loss,
+    standardize,
+    unravel_index,
+)
+from adell_mri.modules.self_supervised.pl import (
+    DINOPL,
+    IJEPAPL,
+    BarlowTwinsPL,
+    SelfSLBasePL,
+    SelfSLConvNeXtPL,
+    SelfSLResNetPL,
+    SelfSLUNetPL,
+    ViTMaskedAutoEncoderPL,
+    iBOTPL,
+)
+
+__all__ = [
+    "IJEPAPredictor",
+    "IJEPA",
+    "BarlowTwinsLoss",
+    "ContrastiveDistanceLoss",
+    "KLDivergence",
+    "DinoLoss",
+    "barlow_twins_loss",
+    "byol_loss",
+    "cos_dist",
+    "cos_sim",
+    "pearson_corr",
+    "simsiam_loss",
+    "standardize",
+    "unravel_index",
+    "KoLeoLoss",
+    "NTXentLoss",
+    "VICRegLocalLoss",
+    "VICRegLoss",
+    "BarlowTwinsPL",
+    "SelfSLBasePL",
+    "SelfSLResNetPL",
+    "SelfSLUNetPL",
+    "SelfSLConvNeXtPL",
+    "IJEPAPL",
+    "DINOPL",
+    "iBOTPL",
+    "ViTMaskedAutoEncoderPL",
+]

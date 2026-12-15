@@ -66,7 +66,7 @@ class Metrics:
             }
 
         if self.case_pred is None:
-            # derive case-level predictions as the maximum lesion-level prediction
+            # derive case-level predictions as maximum lesion-level prediction
             self.case_pred = {
                 idx: (
                     max([confidence for _, confidence, _ in case_y_list])
@@ -113,14 +113,16 @@ class Metrics:
     # aggregates
     def calc_auroc(self, subject_list: Optional[List[str]] = None) -> float:
         """
-        Calculate case-level Area Under the Receiver Operating Characteristic curve (AUROC).
+        Calculate case-level Area Under the Receiver Operating Characteristic
+        curve (AUROC).
         """
         return self.calculate_ROC(subject_list=subject_list)["AUROC"]
 
     @property
     def auroc(self) -> float:
         """
-        Calculate case-level Area Under the Receiver Operating Characteristic curve (AUROC).
+        Calculate case-level Area Under the Receiver Operating Characteristic
+        curve (AUROC).
         """
         return self.calc_auroc()
 
@@ -241,7 +243,8 @@ class Metrics:
     @property
     def lesion_FPR(self) -> "npt.NDArray[np.float64]":
         """
-        Calculate lesion-level false positive rate (number of false positives per case) at each threshold"""
+        Calculate lesion-level false positive rate (number of false positives
+        per case) at each threshold"""
         return self.lesion_FP / self.num_cases
 
     # case-level results
@@ -276,7 +279,8 @@ class Metrics:
         self, subject_list: Optional[List[str]] = None
     ) -> "Dict[str, npt.NDArray[np.float32]]":
         """
-        Calculate lesion-level true positive (TP) detections and false positive (FP) detections as each threshold.
+        Calculate lesion-level true positive (TP) detections and false positive
+        (FP) detections as each threshold.
         """
         # flatten y_list (and select cases in subject_list)
         lesion_y_list = self.get_lesion_results_flat(subject_list=subject_list)
@@ -390,7 +394,8 @@ class Metrics:
         self, subject_list: Optional[List[str]] = None
     ) -> Dict[str, Any]:
         """
-        Generate Receiver Operating Characteristic curve for case-level risk stratification.
+        Generate Receiver Operating Characteristic curve for case-level risk
+            stratification.
         """
         if subject_list is None:
             subject_list = self.subject_list
@@ -506,7 +511,8 @@ class Metrics:
         }
 
     def __str__(self) -> str:
-        return f"Metrics(auroc={self.auroc:.2%}, AP={self.AP:.2%}, {self.num_cases} cases, {self.num_lesions} lesions)"
+        return f"Metrics(auroc={self.auroc:.2%}, AP={self.AP:.2%}, "
+        f"{self.num_cases} cases, {self.num_lesions} lesions)"
 
     def __repr__(self) -> str:
         return self.__str__()

@@ -3,7 +3,6 @@ from typing import Sequence
 import torch
 from monai.networks.blocks import Convolution
 from monai.networks.layers import Act
-from monai.networks.nets.patchgan_discriminator import PatchDiscriminator
 from monai.networks.utils import normal_init
 
 from adell_mri.modules.classification.classification import VGGBackbone

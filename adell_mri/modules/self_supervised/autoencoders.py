@@ -76,10 +76,13 @@ class ConvNeXtAutoEncoder(torch.nn.Module):
         Args:
             image_size (Size2dOr3d): size of the image.
             in_channels (int): number of input channels.
-            encoder_structure (List[Tuple[int, int, int, int]]): structure of the encoder.
-            decoder_structure (List[Tuple[int, int, int, int]]): structure of the decoder.
+            encoder_structure (List[Tuple[int, int, int, int]]): structure of
+                the encoder.
+            decoder_structure (List[Tuple[int, int, int, int]]): structure of
+                the decoder.
             spatial_dim (int, optional): number of dimensions. Defaults to 2.
-            batch_ensemble (int, optional): number of batch ensemble modules. Defaults to 0.
+            batch_ensemble (int, optional): number of batch ensemble modules.
+                Defaults to 0.
         """
         super().__init__()
         self.image_size = image_size

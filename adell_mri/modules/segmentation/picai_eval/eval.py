@@ -457,12 +457,14 @@ def evaluate_folder(
     if detection_map_postfixes is None:
         detection_map_postfixes = ["_detection_map"]
         if y_true_dir != y_det_dir:
-            # if annotation directory is specified, also look for [subject_id].nii.gz etc
+            # if annotation directory is specified, also look for
+            # [subject_id].nii.gz etc
             detection_map_postfixes += [""]
     if label_postfixes is None:
         label_postfixes = ["_label"]
         if y_true_dir != y_det_dir:
-            # if annotation directory is specified, also look for [subject_id].nii.gz etc
+            # if annotation directory is specified, also look for
+            # [subject_id].nii.gz etc
             label_postfixes += [""]
     if isinstance(subject_list, (str, Path)):
         with open(subject_list) as fp:
@@ -528,9 +530,9 @@ def evaluate_folder(
                     y_det += [os.path.join(y_det_dir, fn)]
                     subject_id = fn.replace(postfix, "")
                     if subject_id in subject_list:
-                        print(
-                            f"Found multiple detection maps for {subject_id}, skipping {fn}!"
-                        )
+                        err_str = f"Found >1 detection maps for {subject_id}, "
+                        err_str += f"skipping {fn}!"
+                        print(err_str)
                         continue
 
                     subject_list += [subject_id]
@@ -561,9 +563,7 @@ def evaluate_folder(
         ), f"Could not find label for {subject_id} at {label_path}!"
 
     if verbose >= 1:
-        print(
-            f"Found prediction and label for {len(y_det)} cases. Here are some examples:"
-        )
+        print(f"Found prediction and label for {len(y_det)} cases. Examples:")
         print(subject_list[0:5])
 
     # check if predictions were found

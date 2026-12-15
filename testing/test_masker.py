@@ -32,7 +32,7 @@ def test_masker_transformer(n_dim, with_mask):
         max_patch_size=max_patch_size,
     )
     n_tokens = int(np.prod(image_dimensions))
-    if with_mask == True:
+    if with_mask is True:
         masker(torch.ones(1, n_tokens, in_channels), mask_vector)
     else:
         masker(torch.ones(1, n_tokens, in_channels))
@@ -54,7 +54,7 @@ def test_masker_convolutional(n_dim, with_mask):
         min_patch_size=min_patch_size,
         max_patch_size=max_patch_size,
     )
-    if with_mask == True:
+    if with_mask is True:
         masker(torch.ones(1, in_channels, *image_dimensions), mask_vector)
     else:
         masker(torch.ones(1, in_channels, *image_dimensions))

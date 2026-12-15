@@ -1484,7 +1484,8 @@ class ViTMaskedAutoEncoderPL(pl.LightningModule):
             weight_decay (float): Weight decay. Defaults to 1e-6.
             warmup_steps (int): Number of warmup steps. Defaults to 0.
             start_decay (int): Number of steps before decay. Defaults to 0.
-            training_dataloader_call (Callable | None): Function to get training dataloader. Defaults to None.
+            training_dataloader_call (Callable | None): Function to get training
+                dataloader. Defaults to None.
             optimizer_eps (float, optional): epsilon term used by the optimizer
                 for numerical stability. Defaults to the AdamW default (1e-8).
         """

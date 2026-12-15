@@ -21,5 +21,5 @@ def test_normalised_activations(act_str):
     assert list(output.shape) == list(
         input_tensor.shape
     ), "output shape does not match input shape"
-    assert torch.all(torch.isnan(output)) == False, "operation produced nan"
-    assert torch.all(torch.isinf(output)) == False, "operation produced inf"
+    assert not torch.all(torch.isnan(output)), "operation produced nan"
+    assert not torch.all(torch.isinf(output)), "operation produced inf"

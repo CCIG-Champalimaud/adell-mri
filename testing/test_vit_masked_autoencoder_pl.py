@@ -155,3 +155,4 @@ def test_metrics(model_config, sample_data):
         x_recon, _ = model(batch["image"])
         mse = torch.nn.functional.mse_loss(x_recon, batch["image"])
         psnr = -10 * torch.log10(mse)
+        assert torch.isfinite(psnr)

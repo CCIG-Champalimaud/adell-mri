@@ -480,11 +480,14 @@ class ConvolutionalMasker:
 
         Args:
             X (torch.Tensor): the input tensor.
-            mask_vector (torch.Tensor, optional): the mask vector. Defaults to None.
-            patch_coords (List[Coords], optional): the patch coordinates. Defaults to None.
+            mask_vector (torch.Tensor, optional): the mask vector.
+                Defaults to None.
+            patch_coords (List[Coords], optional): the patch coordinates.
+                Defaults to None.
 
         Returns:
-            Tuple[torch.Tensor, List[torch.Tensor]]: the masked tensor and the list of patches.
+            Tuple[torch.Tensor, List[torch.Tensor]]: the masked tensor and the
+                list of patches.
         """
         if patch_coords is None:
             patch_coords = self.sample_patches(self.n_patches)

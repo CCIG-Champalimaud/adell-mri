@@ -3,7 +3,6 @@ from typing import Any
 import lightning.pytorch as pl
 import numpy as np
 import torch
-import torch.nn.functional as F
 from lightning.pytorch import LightningModule, Trainer
 from lightning.pytorch.callbacks import Callback
 from lightning.pytorch.callbacks.model_checkpoint import ModelCheckpoint
@@ -192,7 +191,8 @@ class SpectralNorm(pl.Callback):
             exclude_modules (list[str] | None): List of module names to exclude
                 from spectral normalization. Defaults to None (which excludes
                 GaussianProcessLayer, LayerNorm and batch normalizations).
-            n_power_iterations (int): Number of power iterations to calculate spectral norm.
+            n_power_iterations (int): Number of power iterations to calculate
+                spectral norm.
             eps (float): Epsilon to avoid division by zero.
             bake_on_save (bool): If True, replace the parametrization keys
                 (``.original``, ``._u``, ``._v``) in saved checkpoints with the
@@ -258,9 +258,11 @@ class SpectralNorm(pl.Callback):
                                 eps=self.eps,
                             )
                         except Exception as e:
-                            # Catch-all to gracefully skip any edge-case non-standard modules
+                            # Catch-all to gracefully skip non-standard modules
+                            mod_cl = module.__class__.__name__
+                            pname = param_name
                             print(
-                                f"Skipping spectral norm on {module.__class__.__name__}.{param_name}: {e}"
+                                f"Skipping spectral norm on {mod_cl}.{pname}: {e}"
                             )
         model._spectral_norm_applied = True
 

@@ -490,7 +490,8 @@ def test_else_branch_net_types(net_type, config, ema):
     ],
 )
 def test_invalid_ssl_method_net_type_combinations(ssl_method, net_type):
-    # These combinations are not supported by the factory and will raise TypeError at constructor level
+    # These combinations are not supported by the factory and will raise
+    # TypeError at the constructor level
     net_config = minimal_network_config(ssl_method)
     with pytest.raises(TypeError):
         network_factories.get_ssl_network(

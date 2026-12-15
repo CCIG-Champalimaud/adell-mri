@@ -50,7 +50,6 @@ def test_gp_2d():
     input_tensor = torch.as_tensor(
         np.random.normal(size=[n, i, a]), dtype=torch.float32
     )
-    labels = torch.randint(0, 2, [n]).float()
     output = gp(input_tensor)
     probabilities = torch.full((n, a), 0.5)
     gp.update_inv_cov(input_tensor, probabilities)
@@ -64,7 +63,6 @@ def test_gp_3d():
     input_tensor = torch.as_tensor(
         np.random.normal(size=[n, i, a, b]), dtype=torch.float32
     )
-    labels = torch.randint(0, 2, [n]).float()
     output = gp(input_tensor)
     probabilities = torch.full((n, a, b), 0.5)
     gp.update_inv_cov(input_tensor, probabilities)
@@ -78,7 +76,6 @@ def test_gp_4d():
     input_tensor = torch.as_tensor(
         np.random.normal(size=[n, i, a, b, c]), dtype=torch.float32
     )
-    labels = torch.randint(0, 2, [n]).float()
     output = gp(input_tensor)
     probabilities = torch.full((n, a, b, c), 0.5)
     gp.update_inv_cov(input_tensor, probabilities)

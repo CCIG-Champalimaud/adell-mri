@@ -2,15 +2,8 @@ import monai
 import numpy as np
 import torch
 from monai.data.meta_tensor import MetaTensor
-from monai.transforms import (
-    Crop,
-    Cropd,
-    MapTransform,
-    TraceableTransform,
-    Transform,
-)
-from monai.transforms.inverse import InvertibleTransform
-from monai.utils import TraceKeys, ensure_tuple
+from monai.transforms import Crop, Cropd
+from monai.utils import ensure_tuple
 from skimage.morphology import convex_hull_image
 from sklearn.cluster import DBSCAN
 
@@ -446,7 +439,6 @@ class CropFromMask(Crop):
                         min_shape[i] - self.output_size[i],
                         min_shape[i],
                     )
-        orig_shape = X.shape[1:]
         if len(extremes) == 2:
             slices = [
                 slice(extremes[0][0], extremes[0][1]),

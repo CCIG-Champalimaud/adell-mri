@@ -73,7 +73,7 @@ def main(arguments):
 
     args = parser.parse_args(arguments)
 
-    rows = [f"path,physical_size,voxel_size,span_x,span_y,span_z"]
+    rows = ["path,physical_size,voxel_size,span_x,span_y,span_z"]
 
     mask_paths = glob(os.path.join(args.input_path, args.pattern))
 

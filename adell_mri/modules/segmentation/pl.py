@@ -745,8 +745,9 @@ class UNetPL(UNet, UNetBasePL):
                 conditioning.
             optimizer_str (str, optional): specifies the optimizer using
                 `get_optimizer`. Defaults to "sgd".
-            optimizer_eps (float, optional): epsilon term used by the optimizer for numerical
-                stability (Adam/AdamW only). Defaults to the AdamW default (1e-8).
+            optimizer_eps (float, optional): epsilon term used by the optimizer
+                for numerical stability (Adam/AdamW only). Defaults to the AdamW
+                default (1e-8).
             learning_rate (float, optional): learning rate. Defaults to 0.001.
             lr_encoder (float, optional): encoder learning rate. Defaults to None
                 (same as learning_rate).
@@ -830,8 +831,9 @@ class UNETRPL(UNETR, UNetBasePL):
                 conditioning.
             optimizer_str (str, optional): specifies the optimizer using
                 `get_optimizer`. Defaults to "sgd".
-            optimizer_eps (float, optional): epsilon term used by the optimizer for numerical
-                stability (Adam/AdamW only). Defaults to the AdamW default (1e-8).
+            optimizer_eps (float, optional): epsilon term used by the optimizer
+                for numerical stability (Adam/AdamW only). Defaults to the AdamW
+                default (1e-8).
             learning_rate (float, optional): learning rate. Defaults to 0.001.
             lr_encoder (float, optional): encoder learning rate. Defaults to None
                 (same as learning_rate).
@@ -913,8 +915,9 @@ class SWINUNetPL(SWINUNet, UNetBasePL):
                 conditioning.
             optimizer_str (str, optional): specifies the optimizer using
                 `get_optimizer`. Defaults to "sgd".
-            optimizer_eps (float, optional): epsilon term used by the optimizer for numerical
-                stability (Adam/AdamW only). Defaults to the AdamW default (1e-8).
+            optimizer_eps (float, optional): epsilon term used by the optimizer
+                for numerical stability (Adam/AdamW only). Defaults to the AdamW
+                default (1e-8).
             learning_rate (float, optional): learning rate. Defaults to 0.001.
             lr_encoder (float, optional): encoder learning rate. Defaults to None
                 (same as learning_rate).
@@ -997,8 +1000,9 @@ class MonaiSWINUNetPL(MonaiSWINUNet, UNetBasePL):
                 conditioning.
             optimizer_str (str, optional): specifies the optimizer using
                 `get_optimizer`. Defaults to "sgd".
-            optimizer_eps (float, optional): epsilon term used by the optimizer for numerical
-                stability (Adam/AdamW only). Defaults to the AdamW default (1e-8).
+            optimizer_eps (float, optional): epsilon term used by the optimizer
+                for numerical stability (Adam/AdamW only). Defaults to the AdamW
+                default (1e-8).
             learning_rate (float, optional): learning rate. Defaults to 0.001.
             lr_encoder (float, optional): encoder learning rate. Defaults to None
                 (same as learning_rate).
@@ -1081,8 +1085,9 @@ class MonaiUNETRPL(MonaiUNETR, UNetBasePL):
                 conditioning.
             optimizer_str (str, optional): specifies the optimizer using
                 `get_optimizer`. Defaults to "sgd".
-            optimizer_eps (float, optional): epsilon term used by the optimizer for numerical
-                stability (Adam/AdamW only). Defaults to the AdamW default (1e-8).
+            optimizer_eps (float, optional): epsilon term used by the optimizer
+                for numerical stability (Adam/AdamW only). Defaults to the AdamW
+                default (1e-8).
             learning_rate (float, optional): learning rate. Defaults to 0.001.
             lr_encoder (float, optional): encoder learning rate. Defaults to None
                 (same as learning_rate).
@@ -1164,8 +1169,9 @@ class UNetPlusPlusPL(UNetPlusPlus, UNetBasePL):
                 conditioning.
             optimizer_str (str, optional): specifies the optimizer using
                 `get_optimizer`. Defaults to "sgd".
-            optimizer_eps (float, optional): epsilon term used by the optimizer for numerical
-                stability (Adam/AdamW only). Defaults to the AdamW default (1e-8).
+            optimizer_eps (float, optional): epsilon term used by the optimizer
+                for numerical stability (Adam/AdamW only). Defaults to the AdamW
+                default (1e-8).
             learning_rate (float, optional): learning rate. Defaults to 0.001.
             lr_encoder (float, optional): encoder learning rate.
             batch_size (int, optional): batch size. Defaults to 4.
@@ -1245,8 +1251,9 @@ class MIMUNetPL(MIMUNet, UNetBasePL):
                 dataloader.
             optimizer_str (str, optional): specifies the optimizer using
                 `get_optimizer`. Defaults to "sgd".
-            optimizer_eps (float, optional): epsilon term used by the optimizer for numerical
-                stability (Adam/AdamW only). Defaults to the AdamW default (1e-8).
+            optimizer_eps (float, optional): epsilon term used by the optimizer
+                for numerical stability (Adam/AdamW only). Defaults to the AdamW
+                default (1e-8).
             learning_rate (float, optional): learning rate. Defaults to 0.001.
             lr_encoder (float, optional): encoder learning rate.
             batch_size (int, optional): batch size. Defaults to 4.
@@ -1360,7 +1367,8 @@ class BrUNetPL(BrUNet, UNetBasePL):
                 conditioning.
             optimizer_str (str, optional): specifies the optimizer using
                 `get_optimizer`. Defaults to "sgd".
-            optimizer_eps (float, optional): epsilon term used by the optimizer for numerical
+            optimizer_eps (float, optional): epsilon term used by the optimizer
+                for numerical
                 stability (Adam/AdamW only). Defaults to the AdamW default (1e-8).
             learning_rate (float, optional): learning rate. Defaults to 0.001.
             lr_encoder (float, optional): encoder learning rate.

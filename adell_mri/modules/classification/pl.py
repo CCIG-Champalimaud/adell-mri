@@ -51,19 +51,11 @@ from adell_mri.modules.conformal_prediction import AdaptivePredictionSets
 from adell_mri.modules.layers.gaussian_process import GaussianProcessLayer
 from adell_mri.modules.learning_rate import CosineAnnealingWithWarmupLR
 from adell_mri.utils.optimizer_factory import OPTIMIZER_EPS_DEFAULT
+from adell_mri.utils.pl_utils import log_current_lr
 from adell_mri.utils.python_logging import get_logger
+from adell_mri.utils.torch_utils import meta_tensors_to_tensors
 
 logger = get_logger(__name__)
-
-try:
-    import monai
-
-    has_monai = True
-except ModuleNotFoundError:
-    has_monai = False
-
-from adell_mri.utils.pl_utils import log_current_lr
-from adell_mri.utils.torch_utils import meta_tensors_to_tensors
 
 
 def get_ordinal_metric_dict(

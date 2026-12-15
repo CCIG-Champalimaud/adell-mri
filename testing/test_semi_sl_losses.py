@@ -55,7 +55,7 @@ def test_anatomical_contrastive_small_crop():
     features = torch.randn([bs, n_features, 2, 2])
     labels = (torch.rand([bs, nc, 2, 2]) > 0.5).float()
     result = acl.forward(pred, labels, features)
-    assert torch.isnan(result) == False
+    assert not torch.isnan(result)
 
 
 def test_nearest_neighbour_empty_queue():
@@ -71,7 +71,7 @@ def test_nearest_neighbour_empty_queue():
     features = torch.rand([bs, n_features, h, w])
     y = (torch.rand([bs, nc, h, w]) > 0.5).float()
     result = nnl.forward(features, y)
-    assert torch.isnan(result) == False
+    assert not torch.isnan(result)
 
 
 def test_nearest_neighbour_partially_filled_queue():
@@ -88,7 +88,7 @@ def test_nearest_neighbour_partially_filled_queue():
     y = (torch.rand([bs, nc, h, w]) > 0.5).float()
     features = torch.rand([bs, n_features, h, w])
     result = nnl.forward(features, y)
-    assert torch.isnan(result) == False
+    assert not torch.isnan(result)
 
 
 def test_pseudo_label_cross_entropy_loss():
@@ -99,7 +99,7 @@ def test_pseudo_label_cross_entropy_loss():
 
     result = plce.forward(pred, pseudo_labels)
     assert len(result.shape) == 0
-    assert torch.isnan(result) == False
+    assert not torch.isnan(result)
 
 
 def test_anatomical_contrastive_loss():
@@ -115,7 +115,7 @@ def test_anatomical_contrastive_loss():
         result = acl.forward(pred, labels, features)
 
         assert len(result.shape) == 0
-        assert torch.isnan(result) == False
+        assert not torch.isnan(result)
 
 
 def test_nearest_neighbour_loss():
@@ -140,7 +140,7 @@ def test_nearest_neighbour_loss():
         result = nnl.forward(features, y)
 
         assert len(result.shape) == 0
-        assert torch.isnan(result) == False
+        assert not torch.isnan(result)
 
 
 def test_local_contrastive_loss():
@@ -156,4 +156,4 @@ def test_local_contrastive_loss():
         result = lcl.forward(features_1, features_2)
 
         assert len(result.shape) == 1
-        assert torch.all(torch.isnan(result) == False)
+        assert torch.all(~torch.isnan(result))

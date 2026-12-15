@@ -78,9 +78,10 @@ def read_image(path: PathLike):
     elif ".npz" in path:
         return np.load(path)["softmax"].astype("float32")[1]  # nnUnet format
     else:
-        raise ValueError(
-            f"Unexpected file path. Supported file formats: .nii(.gz), .mha, .npy and .npz. Got: {path}."
-        )
+        err_str = "Unexpected file path. Supported file formats: "
+        err_str += ".nii(.gz), .mha, .npy and .npz."
+        err_str += f" Got: {path}"
+        raise ValueError(err_str)
 
 
 def read_prediction(path: PathLike) -> "npt.NDArray[np.float32]":

@@ -2,7 +2,6 @@ from typing import Callable, Iterator
 
 import torch
 from monai.inferers import DiffusionInferer
-from rich.progress import track
 from tqdm import tqdm
 
 from adell_mri.utils.logging import get_progress

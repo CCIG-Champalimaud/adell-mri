@@ -59,28 +59,9 @@ def test_generator_with_cross_attention():
     generator(input_tensor, context=torch.rand(1, 1, context_dim))
 
 
-def test_generator_with_cross_attention_and_class_embeddings():
-    input_tensor = torch.rand(1, 1, 32, 32)
-    context_dim = 64
-    generator = UNetGenerator(
-        spatial_dims=2,
-        in_channels=1,
-        out_channels=1,
-        num_class_embeds=n_class_embeds,
-        cross_attention_dim=context_dim,
-        with_conditioning=True,
-    )
-    generator(
-        input_tensor,
-        context=torch.rand(1, 1, generator.cross_attention_dim),
-        class_labels=torch.randint(low=0, high=n_class_embeds, size=(1,)),
-    )
-
-
-@pytest.mark.parametrize("context_dim", [(32,), (64,)])
+@pytest.mark.parametrize("context_dim", [32, 64])
 def test_generator_with_cross_attention_and_class_embeddings(context_dim):
     input_tensor = torch.rand(1, 1, 32, 32)
-    context_dim = 32
     generator = UNetGenerator(
         spatial_dims=2,
         in_channels=1,

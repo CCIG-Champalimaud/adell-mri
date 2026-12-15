@@ -105,7 +105,6 @@ def test_diffusion_schedulers(scheduler):
 
 
 def test_diffusion_cfg_guidance_shifts_prediction():
-    diff_proc = Diffusion(50, 1e-4, 0.02, [8, 8])
     model = DiffusionUNet(
         in_channels=1,
         padding=1,
@@ -130,10 +129,10 @@ def test_ddim_reverse_step_no_nan():
     epsilon = torch.randn_like(x)
     out = diff_proc.ddim_reverse_step(x, epsilon, t=5, eta=0.0)
     assert out.shape == x.shape
-    assert torch.isnan(out).any() == False
+    assert not torch.isnan(out).any()
     out = diff_proc.ddim_reverse_step(x, epsilon, t=5, eta=1.0)
     assert out.shape == x.shape
-    assert torch.isnan(out).any() == False
+    assert not torch.isnan(out).any()
 
 
 def test_ddpm_reverse_step_clipping():
@@ -142,4 +141,4 @@ def test_ddpm_reverse_step_clipping():
     epsilon = torch.randn_like(x)
     out = diff_proc.ddpm_reverse_step(x, epsilon, t=5)
     assert out.shape == x.shape
-    assert torch.isnan(out).any() == False
+    assert not torch.isnan(out).any()

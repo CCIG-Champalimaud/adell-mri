@@ -265,7 +265,10 @@ def test_classification_transforms_mask_crop():
 
 
 def test_classification_transforms_full_pipeline():
-    """ClassificationTransforms full pipeline with resampling, mask crop, and center crop."""
+    """
+    ClassificationTransforms full pipeline with resampling, mask crop, and
+    center crop.
+    """
     spatial = (64, 64, 64)
     mask_slices = [slice(20, 44), slice(20, 44), slice(20, 44)]
     orig = MetaTensor(

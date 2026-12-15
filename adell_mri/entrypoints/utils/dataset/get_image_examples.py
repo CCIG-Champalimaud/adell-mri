@@ -2,7 +2,6 @@ desc = "Produces a image examples from a DICOM dataset upon transformations."
 
 
 def main(arguments):
-    import argparse
     from pathlib import Path
 
     import monai
