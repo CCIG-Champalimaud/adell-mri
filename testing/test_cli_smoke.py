@@ -19,7 +19,7 @@ TASK_MODES = {
     "classification_ensemble": ["train", "test", "predict"],
     "segmentation": ["train", "test", "predict", "test_from_predictions"],
     "ssl": ["train_2d", "train_3d", "model_to_torchscript", "predict_folder"],
-    "generative": ["train_2d", "train_3d", "generate"],
+    "generative": ["train_2d", "train_3d", "generate", "test"],
     "segmentation_from_2d_module": ["train"],
 }
 

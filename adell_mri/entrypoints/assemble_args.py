@@ -865,6 +865,72 @@ argument_factory = {
         help="Ensembles predictions from different checkpoints.",
         choices=["mean"],
     ),
+    # generative testing
+    "generated_dir": dict(
+        type=str,
+        default=None,
+        help="Directory containing pre-generated images ({id}_gen.mha files, "
+        "optionally paired with {id}_orig.mha files saved with "
+        "--keep_original) instead of generating from --checkpoint.",
+    ),
+    "feature_extractor": dict(
+        type=str,
+        default=None,
+        choices=[
+            "radimagenet_resnet50",
+            "medicalnet_resnet10_23datasets",
+            "medicalnet_resnet50_23datasets",
+        ],
+        help="Pretrained backbone used to extract features for the "
+        "distribution metrics (FID, spatial FID, CMMD, KID). Defaults to "
+        "RadImageNet for 2D data and MedicalNet for 3D data (medical "
+        "counterparts of the Inception/CLIP models used by the standard "
+        "metrics).",
+    ),
+    "cache_dir": dict(
+        type=str,
+        default=None,
+        help="Cache directory for the pretrained feature extractor "
+        "weights (torch.hub).",
+    ),
+    "distribution_metrics": dict(
+        type=str,
+        nargs="+",
+        default=["fid", "spatial_fid", "cmmd", "kid"],
+        help="Distribution metrics computed on the feature extractor "
+        "embeddings (computed per channel).",
+    ),
+    "reconstruction_metrics": dict(
+        type=str,
+        nargs="+",
+        default=["lpips", "ssim", "ms_ssim", "psnr", "mse"],
+        help="Reconstruction metrics computed on paired images (computed "
+        "per channel).",
+    ),
+    "compute_memorization": dict(
+        action="store_true",
+        default=False,
+        help="Computes the memorization metrics (requires --train_pids and "
+        "an evaluation set disjoint from the training set).",
+    ),
+    "copy_percentile": dict(
+        type=float,
+        default=5.0,
+        help="Percentile of the held-out nearest-neighbour distances used "
+        "as the copy threshold for the memorization copy fraction.",
+    ),
+    "cmmd_sigma": dict(
+        type=float,
+        default=None,
+        help="Bandwidth of the CMMD Gaussian kernel. Defaults to the "
+        "median heuristic on the real feature set.",
+    ),
+    "max_feature_slices": dict(
+        type=int,
+        default=None,
+        help="Maximum number of slices sampled from 3D volumes when "
+        "extracting features with the 2D RadImageNet backbone.",
+    ),
     # gan
     "input_image_keys": dict(
         type=str,
