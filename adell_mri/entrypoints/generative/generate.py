@@ -14,12 +14,16 @@ from adell_mri.entrypoints.generative.autoencoder import (
     load_autoencoder,
 )
 from adell_mri.entrypoints.generative.train_3d import return_first_not_none
+from adell_mri.modules.config_parsing import parse_config_gan
 from adell_mri.modules.diffusion.recipes import get_recipe
 from adell_mri.transform_factory import GenerationTransforms
 from adell_mri.utils.dataset import Dataset
 from adell_mri.utils.generic_utils import safe_collate
 from adell_mri.utils.logging import get_progress
-from adell_mri.utils.network_factories import get_generative_network
+from adell_mri.utils.network_factories import (
+    get_gan_network,
+    get_generative_network,
+)
 from adell_mri.utils.parser import compose, get_params, merge_args, parse_ids
 from adell_mri.utils.pl_utils import get_devices
 from adell_mri.utils.python_logging import get_logger
@@ -82,6 +86,87 @@ def build_autoencoder_from_specs(
             "The checkpoint does not contain an autoencoder checkpoint"
         )
     return load_autoencoder(specs["ae_config"], checkpoint, device, logger)
+
+
+def build_gan_from_specs(
+    ckpt: dict[str, Any],
+    specs: dict[str, Any],
+    args: Any,
+    logger: Any,
+) -> torch.nn.Module:
+    """
+    Rebuilds a GAN from a checkpoint.
+
+    The generator/discriminator configurations are read from the checkpoint
+    metadata (stored by ``train_2d.py``/``train_3d.py``). Older checkpoints
+    that do not contain them fall back to ``--config_file``.
+
+    Args:
+        ckpt (dict[str, Any]): loaded checkpoint.
+        specs (dict[str, Any]): specifications from
+            :func:`fetch_specifications`.
+        args (Any): parsed CLI arguments.
+        logger (Any): python logger.
+
+    Returns:
+        torch.nn.Module: the GAN in evaluation mode.
+
+    Raises:
+        ValueError: if the checkpoint has no generator/discriminator
+            configuration and no ``--config_file`` is provided.
+    """
+    network_config = specs["network_config"]
+    generator_config = specs["generator_config"]
+    discriminator_config = specs["discriminator_config"]
+    if generator_config is None or discriminator_config is None:
+        if args.config_file is None:
+            raise ValueError(
+                "The checkpoint does not contain generator/discriminator "
+                "configurations; use --config_file"
+            )
+        (
+            network_config,
+            generator_config,
+            discriminator_config,
+        ) = parse_config_gan(
+            args.config_file,
+            args.image_keys,
+            args.input_image_keys,
+            input_mask_keys=args.input_mask_keys,
+            mask_classes=args.mask_classes,
+            spatial_dims=args.spatial_dims or 2,
+            batch_size=args.batch_size,
+            learning_rate=args.learning_rate,
+        )
+    transform_args = specs["transform_args"] or {}
+    input_image_key = (
+        "cat_conditioning"
+        if transform_args.get("input_image_keys") is not None
+        or transform_args.get("input_mask_keys") is not None
+        else None
+    )
+    numerical_moments = specs["numerical_moments"]
+    if numerical_moments is not None:
+        numerical_moments = tuple(numerical_moments)
+    network = get_gan_network(
+        network_config=network_config,
+        generator_config=generator_config,
+        discriminator_config=discriminator_config,
+        training_dataloader_call=None,
+        input_image_key=input_image_key,
+        categorical_specification=specs["cat_spec"],
+        numerical_specification=specs["num_spec"],
+        numerical_moments=numerical_moments,
+        max_epochs=None,
+        steps_per_epoch=None,
+        pct_start=None,
+    )
+    load_checkpoint_to_model(network, ckpt, [], prefer_ema=True)
+    logger.info("Loaded GAN checkpoint")
+    torch.ones([1]).to("cuda" if "cuda" in args.dev else "cpu")
+    if "cuda" in args.dev:
+        network = network.to(args.dev)
+    return network.eval()
 
 
 def resolve_generation_size(
@@ -151,6 +236,9 @@ def fetch_specifications(state_dict: dict[str, Any]) -> dict[str, Any]:
         "scheduler_config": metadata.get("scheduler_config"),
         "diffusion_steps": metadata.get("diffusion_steps"),
         "recipe": metadata.get("recipe"),
+        "generator_config": metadata.get("generator_config"),
+        "discriminator_config": metadata.get("discriminator_config"),
+        "numerical_moments": metadata.get("numerical_moments"),
     }
 
 
@@ -165,6 +253,10 @@ def main(arguments):
             "keep_original",
             "params_from",
             "image_keys",
+            "input_image_keys",
+            "input_mask_keys",
+            "mask_classes",
+            "spatial_dims",
             "cat_condition_keys",
             "num_condition_keys",
             "uncondition_cat_idx",
@@ -218,6 +310,7 @@ def main(arguments):
     model_type = specs["model_type"]
     autoencoder = None
     latent_shape = None
+    network = None
     if model_type == "ldm":
         autoencoder = build_autoencoder_from_specs(specs, args.dev, logger)
         latent_shape = (
@@ -225,6 +318,8 @@ def main(arguments):
             if specs["latent_shape"] is not None
             else None
         )
+    if model_type == "gan":
+        network = build_gan_from_specs(ckpt, specs, args, logger)
 
     presence_keys = [*args.image_keys]
     with_conditioning = False
@@ -235,57 +330,62 @@ def main(arguments):
         presence_keys.extend(args.num_condition_keys)
         with_conditioning = True
 
-    if network_config is None:
-        if args.config_file is None:
-            raise ValueError(
-                "The checkpoint does not contain a network configuration; "
-                "use --config_file"
+    if network is None:
+        if network_config is None:
+            if args.config_file is None:
+                raise ValueError(
+                    "The checkpoint does not contain a network "
+                    "configuration; use --config_file"
+                )
+            network_config = compose(
+                args.config_file, "diffusion", args.overrides
             )
-        network_config = compose(args.config_file, "diffusion", args.overrides)
-        network_config["batch_size"] = return_first_not_none(
-            args.batch_size, network_config.get("batch_size")
+            network_config["batch_size"] = return_first_not_none(
+                args.batch_size, network_config.get("batch_size")
+            )
+            network_config["learning_rate"] = return_first_not_none(
+                args.learning_rate, network_config.get("learning_rate")
+            )
+            network_config["with_conditioning"] = with_conditioning
+            network_config["cross_attention_dim"] = (
+                256 if with_conditioning else None
+            )
+
+        recipe_name = specs["recipe"] or (
+            "ldm" if model_type == "ldm" else "ddpm"
         )
-        network_config["learning_rate"] = return_first_not_none(
-            args.learning_rate, network_config.get("learning_rate")
+        recipe = get_recipe(recipe_name)
+        scheduler_config = {
+            **recipe.scheduler_config,
+            **(specs["scheduler_config"] or {}),
+        }
+        diffusion_steps = (
+            specs["diffusion_steps"]
+            or args.diffusion_steps
+            or recipe.diffusion_steps
         )
-        network_config["with_conditioning"] = with_conditioning
-        network_config["cross_attention_dim"] = (
-            256 if with_conditioning else None
+        network_config.pop("reconstruction_weight", None)
+        network_config["seed"] = args.seed
+        network = get_generative_network(
+            network_config=network_config,
+            categorical_specification=categorical_specification,
+            numerical_specification=numerical_specification,
+            train_loader_call=None,
+            max_epochs=None,
+            warmup_steps=None,
+            start_decay=None,
+            diffusion_steps=diffusion_steps,
+            scheduler_config=scheduler_config,
+            uncondition_proba=0.0,
+            concat_condition_key=(
+                "cat_conditioning"
+                if transform_args.get("input_image_keys") is not None
+                or transform_args.get("input_mask_keys") is not None
+                else None
+            ),
         )
 
-    recipe_name = specs["recipe"] or ("ldm" if model_type == "ldm" else "ddpm")
-    recipe = get_recipe(recipe_name)
-    scheduler_config = {
-        **recipe.scheduler_config,
-        **(specs["scheduler_config"] or {}),
-    }
-    diffusion_steps = (
-        specs["diffusion_steps"]
-        or args.diffusion_steps
-        or recipe.diffusion_steps
-    )
-    network_config.pop("reconstruction_weight", None)
-    network_config["seed"] = args.seed
-    network = get_generative_network(
-        network_config=network_config,
-        categorical_specification=categorical_specification,
-        numerical_specification=numerical_specification,
-        train_loader_call=None,
-        max_epochs=None,
-        warmup_steps=None,
-        start_decay=None,
-        diffusion_steps=diffusion_steps,
-        scheduler_config=scheduler_config,
-        uncondition_proba=0.0,
-        concat_condition_key=(
-            "cat_conditioning"
-            if transform_args.get("input_image_keys") is not None
-            or transform_args.get("input_mask_keys") is not None
-            else None
-        ),
-    )
-
-    load_checkpoint_to_model(network, ckpt, [], prefer_ema=True)
+        load_checkpoint_to_model(network, ckpt, [], prefer_ema=True)
 
     # PL needs a little hint to detect GPUs.
     torch.ones([1]).to("cuda" if "cuda" in args.dev else "cpu")
@@ -406,22 +506,38 @@ def main(arguments):
             size = resolve_generation_size(
                 model_type, latent_shape, images.shape[2:]
             )
-            outputs = network.generate_image(
-                input_image=images.to(inference_dtype),
-                size=size,
-                n=1,
-                skip_steps=args.skip_steps,
-                cat_condition=curr_cat,
-                num_condition=curr_num,
-                uncondition_cat_idx=args.uncondition_cat_idx,
-                uncondition_num_idx=args.uncondition_num_idx,
-                guidance_strength=args.guidance_strength,
-                concat_condition=(
-                    data["cat_conditioning"].to(args.dev).to(inference_dtype)
-                    if "cat_conditioning" in data
-                    else None
-                ),
-            )
+            if model_type == "gan":
+                if "cat_conditioning" in data:
+                    input_tensor = torch.cat(
+                        [images, data["cat_conditioning"].to(args.dev)],
+                        dim=1,
+                    )
+                else:
+                    input_tensor = network.generate_noise(x=images)
+                outputs, _, _ = network.generate(
+                    input_tensor=input_tensor.to(inference_dtype),
+                    class_target=curr_cat,
+                    reg_target=curr_num,
+                )
+            else:
+                outputs = network.generate_image(
+                    input_image=images.to(inference_dtype),
+                    size=size,
+                    n=1,
+                    skip_steps=args.skip_steps,
+                    cat_condition=curr_cat,
+                    num_condition=curr_num,
+                    uncondition_cat_idx=args.uncondition_cat_idx,
+                    uncondition_num_idx=args.uncondition_num_idx,
+                    guidance_strength=args.guidance_strength,
+                    concat_condition=(
+                        data["cat_conditioning"]
+                        .to(args.dev)
+                        .to(inference_dtype)
+                        if "cat_conditioning" in data
+                        else None
+                    ),
+                )
             outputs = outputs.detach().float().cpu()
             for image, output_path, output in zip(
                 images, output_paths, outputs
@@ -462,24 +578,28 @@ def main(arguments):
                 [num_values], device=args.dev, dtype=inference_dtype
             )
         concat_condition = None
-        n_cond_channels = network.in_channels - network.out_channels
-        if n_cond_channels > 0:
-            concat_condition = torch.zeros(
-                [1, n_cond_channels, *size],
-                device=args.dev,
-                dtype=inference_dtype,
-            )
+        if model_type != "gan":
+            n_cond_channels = network.in_channels - network.out_channels
+            if n_cond_channels > 0:
+                concat_condition = torch.zeros(
+                    [1, n_cond_channels, *size],
+                    device=args.dev,
+                    dtype=inference_dtype,
+                )
         for i in progress.track(
             range(args.n_samples_gen), description="Generating images"
         ):
-            output = network.generate_image(
-                size=size,
-                n=1,
-                skip_steps=0,
-                cat_condition=cat_values,
-                num_condition=num_values,
-                concat_condition=concat_condition,
-            )
+            if model_type == "gan":
+                output, _, _ = network.generate(size=[1, 1] + list(size))
+            else:
+                output = network.generate_image(
+                    size=size,
+                    n=1,
+                    skip_steps=0,
+                    cat_condition=cat_values,
+                    num_condition=num_values,
+                    concat_condition=concat_condition,
+                )
             output = image_to_sitk_array(output.detach().cpu()[0])
             output = sitk.GetImageFromArray(output)
             if spacing is not None:

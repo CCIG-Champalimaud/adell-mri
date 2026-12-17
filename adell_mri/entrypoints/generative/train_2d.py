@@ -423,7 +423,16 @@ def main(arguments):
         "transform_arguments": transform_arguments,
         "categorical_specification": categorical_specification,
         "numerical_specification": numerical_specification,
+        "model_type": args.model_type,
     }
+    if args.model_type == "gan":
+        checkpoint_metadata.update(
+            {
+                "generator_config": gen_config,
+                "discriminator_config": disc_config,
+                "numerical_moments": [means, stds],
+            }
+        )
     if recipe is not None:
         checkpoint_metadata.update(
             recipe.to_metadata(scheduler_config, diffusion_steps)

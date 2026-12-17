@@ -12,6 +12,7 @@ import SimpleITK as sitk
 import yaml
 from test_generative_metrics import MockFeatureExtractor
 
+from adell_mri.entrypoints.generative.generate import main as generate_main
 from adell_mri.entrypoints.generative.test import main as run_test
 from adell_mri.entrypoints.generative.train_3d import main as train_main
 
@@ -68,6 +69,20 @@ TRAIN_IDS = ["case_0", "case_1", "case_2", "case_3"]
 TEST_IDS = ["case_4", "case_5"]
 N_CASES = 6
 
+GAN_CONFIG = {
+    "generator": {
+        "num_channels": [8, 16],
+        "num_res_blocks": 1,
+        "attention_levels": [False, False],
+        "norm_num_groups": 8,
+    },
+    "discriminator": {
+        "structure": [[8, 8, 3, 2], [16, 16, 3, 2]],
+    },
+    "batch_size": 2,
+    "learning_rate": 1.0e-4,
+}
+
 
 @pytest.fixture
 def dataset(tmp_path):
@@ -86,11 +101,14 @@ def dataset(tmp_path):
     ae_path.write_text(yaml.safe_dump(AE_CONFIG))
     ldm_path = tmp_path / "ldm.yaml"
     ldm_path.write_text(yaml.safe_dump(LDM_CONFIG))
+    gan_path = tmp_path / "gan.yaml"
+    gan_path.write_text(yaml.safe_dump(GAN_CONFIG))
     return {
         "dataset": str(dataset_path),
         "images": str(images),
         "ae_config": str(ae_path),
         "ldm_config": str(ldm_path),
+        "gan_config": str(gan_path),
         "root": str(tmp_path),
     }
 
@@ -168,6 +186,46 @@ def train_autoencoder(dataset, tmp_path):
     return checkpoint
 
 
+def train_gan(dataset, tmp_path):
+    checkpoint_dir = str(tmp_path / "checkpoints_gan")
+    os.makedirs(checkpoint_dir, exist_ok=True)
+    train_main(
+        [
+            "--dataset_json",
+            dataset["dataset"],
+            "--image_keys",
+            "t1",
+            "--spatial_dims",
+            "3",
+            "--dev",
+            "cpu",
+            "--n_workers",
+            "0",
+            "--precision",
+            "32",
+            "--max_epochs",
+            "1",
+            "--check_val_every_n_epoch",
+            "1",
+            "--seed",
+            "0",
+            "--config_file",
+            dataset["gan_config"],
+            "--model_type",
+            "gan",
+            "--checkpoint_dir",
+            checkpoint_dir,
+            "--checkpoint_name",
+            "gan_smoke",
+            "--metric_path",
+            str(tmp_path / "gan_metrics.csv"),
+        ]
+    )
+    checkpoint = os.path.join(checkpoint_dir, "gan_smoke_last.ckpt")
+    assert os.path.exists(checkpoint)
+    return checkpoint
+
+
 def test_autoencoder_reconstruction_and_memorization_metrics(dataset, tmp_path):
     checkpoint = train_autoencoder(dataset, tmp_path)
     run_test(
@@ -219,6 +277,101 @@ def test_autoencoder_reconstruction_and_memorization_metrics(dataset, tmp_path):
         assert f"{name}_ch0" in metrics
     assert metrics["train_coverage_mean"] >= 0.0
     assert metrics["copy_fraction_mean"] <= 1.0
+
+
+def test_gan_checkpoint_metrics(dataset, tmp_path):
+    checkpoint = train_gan(dataset, tmp_path)
+    # conditional (dataset) mode: distribution metrics only, since GANs do
+    # not reconstruct their inputs
+    run_test(
+        [
+            *base_test_arguments(dataset, tmp_path),
+            *dataset_test_arguments(dataset),
+            "--checkpoint",
+            checkpoint,
+            "--prediction_ids",
+            ",".join(TEST_IDS),
+            "--distribution_metrics",
+            "fid",
+            "cmmd",
+            "kid",
+            "--reconstruction_metrics",
+            "mse",
+        ],
+        feature_extractor=MockFeatureExtractor(),
+    )
+    metrics = read_metrics(tmp_path / "metrics.csv")
+    assert metrics["n_generated_samples"] == len(TEST_IDS)
+    assert "fid_mean" in metrics
+    assert "cmmd_mean" in metrics
+    assert "mse_mean" not in metrics
+
+    # unconditional sampling mode
+    run_test(
+        [
+            *base_test_arguments(dataset, tmp_path),
+            *dataset_test_arguments(dataset),
+            "--checkpoint",
+            checkpoint,
+            "--n_samples_gen",
+            "2",
+            "--crop_size",
+            "16",
+            "16",
+            "16",
+            "--distribution_metrics",
+            "fid",
+        ],
+        feature_extractor=MockFeatureExtractor(),
+    )
+    metrics = read_metrics(tmp_path / "metrics.csv")
+    assert metrics["n_generated_samples"] == 2
+    assert metrics["n_real_samples"] == N_CASES
+    assert "fid_mean" in metrics
+
+    # generate.py supports GAN checkpoints: conditionally generate with
+    # paired originals and evaluate the pre-generated files
+    output_dir = str(tmp_path / "gan_generated")
+    generate_main(
+        [
+            "--dataset_json",
+            dataset["dataset"],
+            "--image_keys",
+            "t1",
+            "--checkpoint",
+            checkpoint,
+            "--output_path",
+            output_dir,
+            "--keep_original",
+            "--dev",
+            "cpu",
+            "--n_workers",
+            "0",
+            "--precision",
+            "32",
+        ]
+    )
+    generated = sorted(
+        name for name in os.listdir(output_dir) if name.endswith("_gen.mha")
+    )
+    assert len(generated) == N_CASES
+    run_test(
+        [
+            *base_test_arguments(dataset, tmp_path),
+            "--generated_dir",
+            output_dir,
+            "--distribution_metrics",
+            "fid",
+            "cmmd",
+            "--reconstruction_metrics",
+            "mse",
+        ],
+        feature_extractor=MockFeatureExtractor(),
+    )
+    metrics = read_metrics(tmp_path / "metrics.csv")
+    assert metrics["n_generated_samples"] == N_CASES
+    assert "fid_mean" in metrics
+    assert "mse_mean" in metrics
 
 
 def test_generated_dir_with_paired_originals(dataset, tmp_path):

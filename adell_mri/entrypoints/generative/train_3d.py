@@ -613,6 +613,15 @@ def main(arguments):
             pct_start=args.warmup_steps,
             optimizer_eps=optimizer_eps_from_precision(args.precision),
         )
+        # get_gan_network updates the generator/discriminator configurations
+        # with conditioning channels and store the final configurations
+        checkpoint_metadata.update(
+            {
+                "generator_config": gen_config,
+                "discriminator_config": disc_config,
+                "numerical_moments": [means, stds],
+            }
+        )
     else:
         network = get_generative_network(
             network_config=network_config,

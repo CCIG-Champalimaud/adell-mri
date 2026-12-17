@@ -38,6 +38,7 @@ from adell_mri.entrypoints.generative.autoencoder import (
 )
 from adell_mri.entrypoints.generative.generate import (
     build_autoencoder_from_specs,
+    build_gan_from_specs,
     fetch_specifications,
     image_to_sitk_array,
     resolve_generation_size,
@@ -415,6 +416,71 @@ def save_generated_images(
         sitk.WriteImage(sitk_image, output_file, useCompression=True)
 
 
+def generate_gan_samples(
+    network: torch.nn.Module,
+    images: torch.Tensor,
+    args: Any,
+    data: dict[str, Any],
+    cat_condition: dict[str, str] | None,
+    num_condition: dict[str, float] | None,
+    device: str,
+) -> torch.Tensor:
+    """
+    Generates a sample for each image in a batch with a GAN.
+
+    The generator input is either the concatenated conditioning channels
+    (image/mask-conditioned GANs) or noise. Categorical/numerical
+    conditions are taken from the batch data (or overridden with
+    ``--cat_condition``/``--num_condition``).
+
+    Args:
+        network (torch.nn.Module): GAN lightning module.
+        images (torch.Tensor): input images ``[B, C, *spatial]``.
+        args (Any): parsed CLI arguments.
+        data (dict[str, Any]): batch data.
+        cat_condition (dict[str, str] | None): categorical condition
+            overrides.
+        num_condition (dict[str, float] | None): numerical condition
+            overrides.
+        device (str): inference device.
+
+    Returns:
+        torch.Tensor: generated images ``[B, C, *spatial]``.
+    """
+    curr_cat, curr_num = None, None
+    if args.cat_condition_keys is not None:
+        curr_cat = [[] for _ in range(len(data["key"]))]
+        for k in args.cat_condition_keys:
+            for i in range(len(curr_cat)):
+                if cat_condition is not None:
+                    C = cat_condition.get(k, data.get(k, None)[0])
+                else:
+                    C = data.get(k, None)[0]
+                curr_cat[i].append(C)
+    if args.num_condition_keys is not None:
+        curr_num = [[] for _ in range(len(data["key"]))]
+        for k in args.num_condition_keys:
+            for i in range(len(curr_num)):
+                if num_condition is not None:
+                    N = num_condition.get(k, data.get(k, None)[0])
+                else:
+                    N = data.get(k, None)[0]
+                curr_num[i].append(N)
+        curr_num = torch.as_tensor(curr_num, device=device).float()
+    if "cat_conditioning" in data:
+        input_tensor = torch.cat(
+            [images, data["cat_conditioning"].to(device)], dim=1
+        )
+    else:
+        input_tensor = network.generate_noise(x=images)
+    image, _, _ = network.generate(
+        input_tensor=input_tensor.to(device),
+        class_target=curr_cat,
+        reg_target=curr_num,
+    )
+    return image
+
+
 def generate_samples(
     network: torch.nn.Module,
     images: torch.Tensor,
@@ -492,6 +558,7 @@ def generate_samples(
 def generate_unconditional_samples(
     network: torch.nn.Module,
     size: list[int],
+    model_type: str | None,
     args: Any,
     inference_dtype: torch.dtype,
     gen_accumulator: FeatureAccumulator,
@@ -508,6 +575,7 @@ def generate_unconditional_samples(
     Args:
         network (torch.nn.Module): generative network.
         size (list[int]): spatial size expected by the sampler.
+        model_type (str | None): type of generative model.
         args (Any): parsed CLI arguments.
         inference_dtype (torch.dtype): inference floating point type.
         gen_accumulator (FeatureAccumulator): generated feature
@@ -531,23 +599,29 @@ def generate_unconditional_samples(
             [num_values], device=args.dev, dtype=inference_dtype
         )
     concat_condition = None
-    n_cond_channels = network.in_channels - network.out_channels
-    if n_cond_channels > 0:
-        concat_condition = torch.zeros(
-            [1, n_cond_channels, *size],
-            device=args.dev,
-            dtype=inference_dtype,
-        )
+    if model_type != "gan":
+        n_cond_channels = network.in_channels - network.out_channels
+        if n_cond_channels > 0:
+            concat_condition = torch.zeros(
+                [1, n_cond_channels, *size],
+                device=args.dev,
+                dtype=inference_dtype,
+            )
     count = 0
     for i in range(args.n_samples_gen):
-        output = network.generate_image(
-            size=size,
-            n=1,
-            skip_steps=0,
-            cat_condition=cat_values,
-            num_condition=num_values,
-            concat_condition=concat_condition,
-        )
+        if model_type == "gan":
+            # GANPL.generate replaces the channel dimension of the size
+            # with the generator input channels and samples noise
+            output, _, _ = network.generate(size=[1, 1] + list(size))
+        else:
+            output = network.generate_image(
+                size=size,
+                n=1,
+                skip_steps=0,
+                cat_condition=cat_values,
+                num_condition=num_values,
+                concat_condition=concat_condition,
+            )
         output = output.detach().float().cpu()
         count += output.shape[0]
         if gen_accumulator is not None:
@@ -830,6 +904,8 @@ def main(arguments, feature_extractor: torch.nn.Module | None = None):
                         if specs["latent_shape"] is not None
                         else None
                     )
+            elif model_type == "gan":
+                network = build_gan_from_specs(ckpt, specs, args, logger)
             else:
                 raise ValueError(
                     f"Checkpoint model type '{model_type}' is not "
@@ -871,11 +947,22 @@ def main(arguments, feature_extractor: torch.nn.Module | None = None):
     n_generated = 0
 
     if args.checkpoint is not None and args.n_samples_gen is not None:
-        if model_type not in [None, "diffusion", "ldm"]:
+        if model_type not in [None, "diffusion", "ldm", "gan"]:
             raise ValueError(
-                "Unconditional sampling is only supported for diffusion "
-                "and latent diffusion checkpoints"
+                "Unconditional sampling is only supported for diffusion, "
+                "latent diffusion and GAN checkpoints"
             )
+        if model_type == "gan":
+            transform_args = specs["transform_args"] or {}
+            if (
+                transform_args.get("input_image_keys") is not None
+                or transform_args.get("input_mask_keys") is not None
+            ):
+                raise ValueError(
+                    "Unconditional sampling is not supported for "
+                    "image/mask-conditioned GANs; use --dataset_json with "
+                    "conditioning instead"
+                )
         if args.distribution_metrics or args.compute_memorization:
             if args.dataset_json is None:
                 raise ValueError(
@@ -915,6 +1002,7 @@ def main(arguments, feature_extractor: torch.nn.Module | None = None):
         n_generated = generate_unconditional_samples(
             network,
             size,
+            model_type,
             args,
             inference_dtype,
             gen_accumulator,
@@ -963,6 +1051,21 @@ def main(arguments, feature_extractor: torch.nn.Module | None = None):
             generated = None
             if model_type == "ae" and args.checkpoint is not None:
                 generated = network.reconstruct(images).detach().float().cpu()
+            elif args.checkpoint is not None and model_type == "gan":
+                generated = (
+                    generate_gan_samples(
+                        network,
+                        images,
+                        args,
+                        data,
+                        cat_condition,
+                        num_condition,
+                        args.dev,
+                    )
+                    .detach()
+                    .float()
+                    .cpu()
+                )
             elif args.checkpoint is not None and model_type in [
                 None,
                 "diffusion",
@@ -997,12 +1100,20 @@ def main(arguments, feature_extractor: torch.nn.Module | None = None):
                         args.overwrite,
                     )
                 if len(args.reconstruction_metrics) > 0:
-                    if reconstruction_metrics is None:
-                        reconstruction_metrics = ReconstructionMetrics(
-                            metric_names=args.reconstruction_metrics,
-                            spatial_dims=generated.ndim - 2,
+                    if model_type != "ae":
+                        logger.info(
+                            "Reconstruction metrics are only computed for "
+                            "models that reconstruct their inputs "
+                            "(autoencoders); skipping for model type "
+                            f"'{model_type}'"
                         )
-                    reconstruction_metrics.update(generated, images.cpu())
+                    else:
+                        if reconstruction_metrics is None:
+                            reconstruction_metrics = ReconstructionMetrics(
+                                metric_names=args.reconstruction_metrics,
+                                spatial_dims=generated.ndim - 2,
+                            )
+                        reconstruction_metrics.update(generated, images.cpu())
     elif args.generated_dir is not None:
         if args.checkpoint is not None:
             raise ValueError(

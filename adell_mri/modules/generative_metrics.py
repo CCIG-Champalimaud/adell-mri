@@ -168,6 +168,11 @@ def compute_frechet_feature_distance(
         raise ValueError(
             "Features should have (number images, number features) shape"
         )
+    if real_feats.shape[0] < 2 or gen_feats.shape[0] < 2:
+        raise ValueError(
+            "The Frechet distance requires at least two samples per set "
+            "(the covariance is undefined for a single sample)"
+        )
     return compute_frechet_distance(
         gen_feats.mean(dim=0),
         _covariance(gen_feats),
