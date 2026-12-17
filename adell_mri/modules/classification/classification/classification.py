@@ -561,6 +561,9 @@ class EncoderFeatureExtractor(torch.nn.Module):
         """
         super().__init__()
         self.encoder = encoder
+        self.use_class_token = bool(
+            getattr(encoder, "use_class_token", False)
+        ) and hasattr(encoder, "forward_features_class_token")
         self.out_channels = encoder.out_channels
         self.last_size = int(encoder.out_channels[-1])
 
@@ -568,12 +571,19 @@ class EncoderFeatureExtractor(torch.nn.Module):
         """
         Extracts the bottleneck features from the encoder.
 
+        ViT encoders built with a class token return the class token
+        embedding (shape ``(batch, features)``), which is the global
+        representation the encoder was trained to produce. All other
+        encoders return their bottleneck feature map.
+
         Args:
             X (torch.Tensor): input tensor.
 
         Returns:
             torch.Tensor: bottleneck features.
         """
+        if self.use_class_token is True:
+            return self.encoder.forward_features_class_token(X)
         return self.encoder.forward_features(X)
 
 

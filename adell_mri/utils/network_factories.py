@@ -305,6 +305,7 @@ def get_classification_network(
         if resolved_lr_encoder == 0.0:
             for param in encoder.parameters():
                 param.requires_grad = False
+            freeze_encoder_module(encoder)
         for k in [
             "net_type",
             "in_channels",
@@ -1392,6 +1393,23 @@ def _load_ssl_encoder(
     if net_type == "resnet":
         return ResNetBackbone(**network_config["backbone_args"]), "backbone."
     raise ValueError(f"net_type '{net_type}' is not supported")
+
+
+def freeze_encoder_module(encoder: torch.nn.Module) -> None:
+    """
+    Marks an encoder module as frozen.
+
+    Sets the module to evaluation mode and flags it with
+    ``_adell_frozen_encoder`` so that Lightning modules can keep it in
+    evaluation mode whenever they are switched back to training mode. This
+    prevents stateful normalisation layers (e.g. BatchNorm) from updating
+    their running statistics for an encoder whose parameters are frozen.
+
+    Args:
+        encoder (torch.nn.Module): encoder module to freeze.
+    """
+    encoder.eval()
+    encoder._adell_frozen_encoder = True
 
 
 def initialise_ssl_from_ckpt(

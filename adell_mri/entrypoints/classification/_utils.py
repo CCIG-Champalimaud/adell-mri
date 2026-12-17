@@ -13,6 +13,7 @@ import torch
 
 from adell_mri.modules.classification.losses import OrdinalSigmoidalLoss
 from adell_mri.utils.network_factories import (
+    freeze_encoder_module,
     get_classification_network,
     get_deconfounded_classification_network,
     initialise_ssl_from_ckpt,
@@ -301,6 +302,7 @@ def create_classification_network(
         if encoder_lr == 0.0:
             for param in encoder_module.parameters():
                 param.requires_grad = False
+            freeze_encoder_module(encoder_module)
     label_smoothing_val = getattr(args, "label_smoothing", None)
     mixup_alpha_val = getattr(args, "mixup_alpha", None)
     partial_mixup_val = getattr(args, "partial_mixup", None)

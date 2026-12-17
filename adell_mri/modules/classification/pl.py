@@ -171,6 +171,29 @@ class ClassPLABC(pl.LightningModule, ABC):
         self.net_type = "cat"
         self.optimizer_eps = OPTIMIZER_EPS_DEFAULT
 
+    def train(self, mode: bool = True) -> "ClassPLABC":
+        """
+        Sets the module in training mode, keeping modules flagged with
+        ``_adell_frozen_encoder`` in evaluation mode.
+
+        A frozen encoder (``lr_encoder=0``) must not be switched back to
+        training mode: stateful layers such as BatchNorm would keep
+        updating their running statistics even though the encoder
+        parameters receive no gradient updates.
+
+        Args:
+            mode (bool): whether the module should be set to train mode.
+
+        Returns:
+            ClassPLABC: self.
+        """
+        super().train(mode)
+        if mode is True:
+            for module in self.modules():
+                if getattr(module, "_adell_frozen_encoder", False):
+                    module.eval()
+        return self
+
     def calculate_loss(
         self,
         prediction,

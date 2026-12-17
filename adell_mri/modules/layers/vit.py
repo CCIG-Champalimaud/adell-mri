@@ -1867,6 +1867,29 @@ class ViT(torch.nn.Module):
         X, _ = self.forward(X)
         return self._tokens_to_map(X)
 
+    def forward_features_class_token(self, X: torch.Tensor) -> torch.Tensor:
+        """
+        Returns the class token embedding.
+
+        Args:
+            X (torch.Tensor): input tensor of shape ``(batch, in_channels,
+                *image_size)``.
+
+        Returns:
+            torch.Tensor: class token of shape ``(batch, input_dim_primary)``.
+
+        Raises:
+            ValueError: if the network was built without a class token.
+        """
+        if self.use_class_token is False:
+            raise ValueError(
+                "forward_features_class_token requires use_class_token=True"
+            )
+        X, _ = self.forward(X)
+        # token sequence layout is [registers..., class_token, patches],
+        # so the class token sits at index ``n_registers``
+        return X[:, self.n_registers, :]
+
     def forward_with_intermediate(
         self, X: torch.Tensor, n_levels: int = None
     ) -> Tuple[torch.Tensor, TensorList]:
