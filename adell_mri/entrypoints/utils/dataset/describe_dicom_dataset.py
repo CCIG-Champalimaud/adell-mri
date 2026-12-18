@@ -38,7 +38,7 @@ ADDITIONAL_FIELDS = ["file_name", "dir_name"]
 
 
 def format_value_for_csv(
-    v: list | tuple | str | float | int | DSfloat | IS,
+    v: list | tuple | str | float | DSfloat | IS,
 ) -> str:
     if isinstance(v, (list, tuple)):
         v = "_".join(v)

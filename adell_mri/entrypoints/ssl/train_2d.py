@@ -454,7 +454,7 @@ def main(arguments):
             value = float(out.detach().numpy())
         except Exception:
             value = float(out)
-        x = "{},{},{},{}".format(k, 0, 0, value)
+        x = f"{k},{0},{0},{value}"
         output_file.write(x + "\n")
     x = "{},{},{},{}".format("train_ids", 0, 0, ":".join(train_pids))
     output_file.write(x + "\n")

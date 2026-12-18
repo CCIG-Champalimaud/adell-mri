@@ -6,9 +6,10 @@ Consolidates the common prediction logic duplicated across
 and ``classification_mil`` entrypoints.
 """
 
+from collections.abc import Callable
 from copy import deepcopy
 from dataclasses import dataclass, field
-from typing import Any, Callable
+from typing import Any
 
 import torch
 

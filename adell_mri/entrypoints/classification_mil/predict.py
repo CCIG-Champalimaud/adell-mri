@@ -102,10 +102,8 @@ def main(arguments):
 
     if len(data_dict) == 0:
         raise Exception(
-            "No data available for training \
-                (dataset={}; keys={})".format(
-                args.dataset_json, args.image_keys
-            )
+            f"No data available for training \
+                (dataset={args.dataset_json}; keys={args.image_keys})"
         )
 
     keys = args.image_keys
@@ -240,7 +238,7 @@ def main(arguments):
                 for identifier, element in zip(
                     curr_prediction_ids, prediction_dataset
                 ):
-                    pbar.set_description("Predicting {}".format(identifier))
+                    pbar.set_description(f"Predicting {identifier}")
                     output = predict_sample(
                         network,
                         element,

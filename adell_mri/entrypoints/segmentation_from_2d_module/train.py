@@ -452,15 +452,14 @@ def main(arguments):
             scale=args.loss_scale,
         )
         if "eps" in loss_params and args.precision != "32":
-            if loss_params["eps"] < 1e-4:
-                loss_params["eps"] = 1e-4
+            loss_params["eps"] = max(loss_params["eps"], 1e-4)
 
         nw = args.n_workers // n_devices
 
         def train_loader_call(batch_size=None):
             return monai.data.ThreadDataLoader(
                 dataset=train_dataset,  # noqa: F821
-                batch_size=bs,  # noqa: F821
+                batch_size=bs,
                 num_workers=nw,
                 generator=g,
                 sampler=sampler,

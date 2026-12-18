@@ -192,10 +192,8 @@ def main(arguments):
 
     if len(data_dict) == 0:
         raise Exception(
-            "No data available for training \
-                (dataset={}; keys={}; labels={})".format(
-                args.dataset_json, args.image_keys, args.label_keys
-            )
+            f"No data available for training \
+                (dataset={args.dataset_json}; keys={args.image_keys}; labels={args.label_keys})"
         )
 
     keys = args.image_keys
@@ -308,9 +306,7 @@ def main(arguments):
                     ]
                 )
                 python_logger.info(
-                    "Fold {}: {} train samples; {} val samples".format(
-                        fold_idx, N, len(val_idxs)
-                    )
+                    f"Fold {fold_idx}: {N} train samples; {len(val_idxs)} val samples"
                 )
             folds.append([train_idxs, val_idxs])
         args.n_folds = len(folds)

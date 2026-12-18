@@ -130,9 +130,9 @@ def main(arguments):
         clinical_feature_means = None
         clinical_feature_stds = None
 
-    input_keys = ["image_{}".format(i) for i in range(args.in_channels)]
+    input_keys = [f"image_{i}" for i in range(args.in_channels)]
     clinical_feature_keys = [
-        "tab_{}".format(i) for i in range(args.n_clinical_features)
+        f"tab_{i}" for i in range(args.n_clinical_features)
     ]
 
     use_deconfounder = bool(

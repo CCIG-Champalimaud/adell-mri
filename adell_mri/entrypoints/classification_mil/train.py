@@ -173,10 +173,8 @@ def main(arguments):
 
     if len(data_dict) == 0:
         raise Exception(
-            "No data available for training \
-                (dataset={}; keys={}; labels={})".format(
-                args.dataset_json, args.image_keys, args.label_keys
-            )
+            f"No data available for training \
+                (dataset={args.dataset_json}; keys={args.image_keys}; labels={args.label_keys})"
         )
 
     keys = args.image_keys
@@ -328,8 +326,7 @@ def main(arguments):
         )
 
         n_workers = args.n_workers
-        if network_config["batch_size"] < n_workers:
-            n_workers = network_config["batch_size"]
+        n_workers = min(n_workers, network_config["batch_size"])
         n_workers = n_workers // n_devices
 
         bs, _, steps_per_epoch = get_batch_size_and_steps_per_epoch(

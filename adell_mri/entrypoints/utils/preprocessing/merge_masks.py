@@ -3,7 +3,6 @@ import os
 import re
 from glob import glob
 from pathlib import Path
-from typing import List
 
 import numpy as np
 import SimpleITK as sitk
@@ -30,7 +29,7 @@ def iou(a: np.ndarray, b: np.ndarray) -> float:
     return float(np.mean(result_list))
 
 
-def merge_masks(path_list: List[str], argmax: bool) -> sitk.Image:
+def merge_masks(path_list: list[str], argmax: bool) -> sitk.Image:
     images_ = [sitk.ReadImage(x) for x in path_list]
     images_[1:] = [
         resample_image_to_target(x, images_[0], True) for x in images_[1:]

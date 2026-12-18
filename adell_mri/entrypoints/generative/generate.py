@@ -442,10 +442,8 @@ def main(arguments):
 
         if len(data_dict) == 0:
             raise Exception(
-                "No data available for prediction \
-                    (dataset={}; keys={})".format(
-                    args.dataset_json, args.image_keys
-                )
+                f"No data available for prediction \
+                    (dataset={args.dataset_json}; keys={args.image_keys})"
             )
 
         pred_list = data_dict.to_datalist(args.prediction_ids)

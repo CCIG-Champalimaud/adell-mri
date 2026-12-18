@@ -240,10 +240,8 @@ def main(arguments):
 
     if len(data_dict) == 0:
         raise Exception(
-            "No data available for training \
-                (dataset={}; keys={})".format(
-                args.dataset_json, args.image_keys
-            )
+            f"No data available for training \
+                (dataset={args.dataset_json}; keys={args.image_keys})"
         )
 
     keys = args.image_keys

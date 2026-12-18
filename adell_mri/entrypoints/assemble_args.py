@@ -1,6 +1,5 @@
 from argparse import ArgumentParser
 from copy import deepcopy
-from typing import List
 
 from adell_mri.utils.optimizer_factory import OPTIMIZER_MATCH
 
@@ -967,7 +966,7 @@ class Parser(ArgumentParser):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
 
-    def add_argument_by_key(self, key_list: List[str]):
+    def add_argument_by_key(self, key_list: list[str]):
         for key in key_list:
             new_kwargs = {}
             if isinstance(key, (tuple, list)):

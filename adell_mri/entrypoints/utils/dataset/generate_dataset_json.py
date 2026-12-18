@@ -42,7 +42,7 @@ def mask_to_bb(img: np.ndarray) -> tuple[list[np.array], list[int]]:
     for u in uniq:
         C = np.where(labelled_image == u)
         bb = np.array([value_range(c) for c in C])
-        if np.all(bb[:, 1] == bb[:, 0]) == False:  # noqa
+        if np.all(bb[:, 1] == bb[:, 0]) == False:
             bb_vertices.append(bb)
             c.append(np.median(img[C]))
 

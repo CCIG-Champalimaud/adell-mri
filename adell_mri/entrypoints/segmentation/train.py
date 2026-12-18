@@ -613,7 +613,7 @@ def main(arguments):
         def train_loader_call(batch_size):
             train_loader = torch.utils.data.DataLoader(
                 dataset=train_dataset,  # noqa: F821
-                batch_size=batch_size,  # noqa: F821
+                batch_size=batch_size,
                 num_workers=nw,
                 generator=g,
                 sampler=sampler,
@@ -625,7 +625,7 @@ def main(arguments):
             if args.semi_supervised is True:
                 train_semi_sl_loader = torch.utils.data.DataLoader(
                     dataset=train_semi_sl_dataset,
-                    batch_size=batch_size,  # noqa: F821
+                    batch_size=batch_size,
                     num_workers=nw,
                     generator=g,
                     collate_fn=collate_fn_train_semi_sl,

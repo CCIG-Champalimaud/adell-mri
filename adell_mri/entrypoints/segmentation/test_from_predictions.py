@@ -1,10 +1,11 @@
 import json
 import os
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from multiprocessing import Pool, Process, Queue
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 import numpy as np
 import SimpleITK as sitk

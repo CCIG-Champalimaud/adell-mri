@@ -401,7 +401,7 @@ def main(arguments):
     if len(data_dict) == 0:
         raise Exception(
             "No data available for explanation "
-            "(dataset={}; keys={})".format(args.dataset_json, args.image_keys)
+            f"(dataset={args.dataset_json}; keys={args.image_keys})"
         )
 
     keys = args.image_keys
@@ -588,9 +588,7 @@ def main(arguments):
                         attr_np = attribution.detach().cpu().numpy()
 
                         for ch_idx in range(attr_np.shape[0]):
-                            fname = "{}_{}_ch{}.nii.gz".format(
-                                attr_name, safe_id, ch_idx
-                            )
+                            fname = f"{attr_name}_{safe_id}_ch{ch_idx}.nii.gz"
                             save_attribution_nifti(
                                 attr_np[ch_idx],
                                 str(data_dict[identifier][keys[0]]),

@@ -130,9 +130,7 @@ def main(arguments):
     if len(data_dict) == 0:
         raise Exception(
             "No data available for testing "
-            "(dataset={}; keys={}; labels={})".format(
-                args.dataset_json, args.image_keys, args.label_keys
-            )
+            f"(dataset={args.dataset_json}; keys={args.image_keys}; labels={args.label_keys})"
         )
 
     keys = args.image_keys
@@ -160,8 +158,9 @@ def main(arguments):
     if "batch_size" not in network_config:
         network_config["batch_size"] = 1
 
-    if network_config["batch_size"] > len(data_dict):
-        network_config["batch_size"] = len(data_dict)
+    network_config["batch_size"] = min(
+        network_config["batch_size"], len(data_dict)
+    )
 
     all_pids = [k for k in data_dict]
 
@@ -295,9 +294,7 @@ def main(arguments):
                             value = float(out.detach().numpy())
                         except Exception:
                             value = float(out)
-                    x = "{},{},{},{},{}".format(
-                        k, checkpoint, iteration, idx, value
-                    )
+                    x = f"{k},{checkpoint},{iteration},{idx},{value}"
                     output_file.write(x + "\n")
                     logger.info(x)
                 if "T_AUC" in network.test_metrics:
