@@ -169,7 +169,9 @@ def main(arguments):
     }
 
     if is_ijepa is True:
-        image_size = keep_first_not_none(args.scaled_crop_size, args.crop_size)
+        image_size = return_first_not_none(
+            args.scaled_crop_size, args.crop_size
+        )
         patch_size = network_config_correct["backbone_args"]["patch_size"]
         feature_map_size = [i // pi for i, pi in zip(image_size, patch_size)]
         network_config_correct["backbone_args"]["image_size"] = image_size
