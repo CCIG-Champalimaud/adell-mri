@@ -188,6 +188,25 @@ class ClassificationPredictionAccumulator:
         }
 
 
+def resolve_test_ids(
+    test_ids: list[str] | None, data_dict: Any
+) -> list[list[str]]:
+    """
+    Resolves the test ID sets from the CLI (defaults to all data).
+
+    Args:
+        test_ids (list[str] | None): comma-separated test ID sets (or ID
+            files). Defaults to None (all dataset IDs).
+        data_dict (Any): dataset used as the default source of IDs.
+
+    Returns:
+        list[list[str]]: one list of IDs per test iteration.
+    """
+    if test_ids:
+        return parse_ids(test_ids)
+    return [[k for k in data_dict]]
+
+
 def resolve_prediction_ids(
     prediction_ids: list[str] | None, data_dict: Any
 ) -> list[list[str]]:

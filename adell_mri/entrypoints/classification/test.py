@@ -15,13 +15,14 @@ from adell_mri.entrypoints.classification._utils import (
     use_deconfounding,
     write_bootstrap_auc_rows,
 )
+from adell_mri.entrypoints.classification.predict_utils import resolve_test_ids
 from adell_mri.modules.classification.pl import AveragingEnsemblePL
 from adell_mri.modules.config_parsing import parse_config_cat, parse_config_unet
 from adell_mri.transform_factory.transforms import ClassificationTransforms
 from adell_mri.utils.dataset import Dataset
 from adell_mri.utils.dataset_filters import ensure_non_empty
 from adell_mri.utils.generic_utils import safe_collate
-from adell_mri.utils.parser import parse_args_with_params_from, parse_ids
+from adell_mri.utils.parser import parse_args_with_params_from
 from adell_mri.utils.pl_utils import get_devices
 from adell_mri.utils.python_logging import get_logger
 from adell_mri.utils.torch_utils import (
@@ -177,10 +178,7 @@ def main(arguments):
     ).transforms()
     transforms_val.set_random_state(args.seed)
 
-    if args.test_ids is not None:
-        all_test_ids = parse_ids(args.test_ids)
-    else:
-        all_test_ids = [all_pids]
+    all_test_ids = resolve_test_ids(args.test_ids, data_dict)
     for iteration in range(len(all_test_ids)):
         test_ids = all_test_ids[iteration]
         test_list = [data_dict[pid] for pid in test_ids if pid in data_dict]

@@ -6,6 +6,7 @@ import torch
 from lightning.pytorch import Trainer
 
 from adell_mri.entrypoints.assemble_args import Parser
+from adell_mri.entrypoints.classification.predict_utils import resolve_test_ids
 from adell_mri.modules.classification.pl import (
     AveragingEnsemblePL,
     MultipleInstanceClassifierPL,
@@ -20,7 +21,7 @@ from adell_mri.utils.monai_transforms import (
     EinopsRearranged,
     ScaleIntensityAlongDimd,
 )
-from adell_mri.utils.parser import parse_args_with_params_from, parse_ids
+from adell_mri.utils.parser import parse_args_with_params_from
 from adell_mri.utils.pl_utils import get_devices
 from adell_mri.utils.python_logging import get_logger
 from adell_mri.utils.torch_utils import (
@@ -106,10 +107,7 @@ def main(arguments):
         strata_key=args.label_keys,
     )
 
-    if args.test_ids is not None:
-        all_test_pids = parse_ids(args.test_ids)
-    else:
-        all_test_pids = [[key for key in data_dict]]
+    all_test_pids = resolve_test_ids(args.test_ids, data_dict)
 
     all_classes = []
     for k in data_dict:

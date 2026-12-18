@@ -11,6 +11,7 @@ from adell_mri.entrypoints.classification.predict_utils import (
     predict_sample,
     resolve_checkpoint_list,
     resolve_postprocessing,
+    resolve_prediction_ids,
 )
 from adell_mri.modules.classification.pl import (
     MultipleInstanceClassifierPL,
@@ -81,10 +82,7 @@ def main(arguments):
     g, rng = get_generator_and_rng(args.seed)
 
     data_dict = Dataset(args.dataset_json, rng=rng)
-    if args.prediction_ids:
-        prediction_ids = parse_ids(args.prediction_ids)
-    else:
-        prediction_ids = [[k for k in data_dict]]
+    prediction_ids = resolve_prediction_ids(args.prediction_ids, data_dict)
     if args.excluded_ids is not None:
         excluded_ids = parse_ids(args.excluded_ids, output_format="list")
         a = len(data_dict)
