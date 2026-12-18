@@ -8,6 +8,13 @@ from lightning.pytorch.utilities.combined_loader import CombinedLoader
 from sklearn.model_selection import train_test_split
 
 from adell_mri.entrypoints.assemble_args import Parser
+from adell_mri.entrypoints.segmentation._utils import (
+    build_interpolation_lists,
+    build_network_args,
+    get_network_aux_keys,
+    if_none_else,
+    resolve_encoder,
+)
 from adell_mri.modules.config_parsing import parse_config_unet
 from adell_mri.transform_factory import (
     SegmentationTransforms,
@@ -30,10 +37,7 @@ from adell_mri.utils.monai_transforms import (
     RandomSlices,
     SlicesToFirst,
 )
-from adell_mri.utils.network_factories import (
-    get_segmentation_network,
-    initialise_ssl_from_ckpt,
-)
+from adell_mri.utils.network_factories import get_segmentation_network
 from adell_mri.utils.optimizer_factory import optimizer_eps_from_precision
 from adell_mri.utils.parser import merge_augment_args
 from adell_mri.utils.pl_callbacks import SpectralNorm
@@ -62,16 +66,6 @@ warnings.filterwarnings(
     "ignore",
     message=".*unable to generate class balanced samples.*",
 )
-
-
-def if_none_else(x, obj):
-    if x is None:
-        return obj
-    return x
-
-
-def inter_size(a, b):
-    return len(set.intersection(set(a), set(b)))
 
 
 def main(arguments):
@@ -179,39 +173,22 @@ def main(arguments):
     feature_keys = if_none_else(args.feature_keys, [])
 
     all_aux_keys = aux_keys + aux_mask_keys
-    if len(all_aux_keys) > 0:
-        aux_key_net = "aux_key"
-    else:
-        aux_key_net = None
-    if len(feature_keys) > 0:
-        feature_key_net = "tabular_features"
-    else:
-        feature_key_net = None
-
-    adc_keys = [k for k in adc_keys if k in keys]
-    intp = []
-    intp_resampling_augmentations = []
-    for k in keys:
-        if k in mask_image_keys:
-            intp.append("nearest")
-            intp_resampling_augmentations.append("nearest")
-        else:
-            intp.append("area")
-            intp_resampling_augmentations.append("bilinear")
-    non_adc_keys = [k for k in keys if k not in adc_keys]
-    intp.extend(
-        [
-            *["nearest"] * len(label_keys),
-            *["area"] * len(aux_keys),
-            *["nearest"] * len(aux_mask_keys),
-        ]
+    aux_key_net, feature_key_net = get_network_aux_keys(
+        all_aux_keys, feature_keys
     )
-    intp_resampling_augmentations.extend(
-        [
-            *["nearest"] * len(label_keys),
-            *["bilinear"] * len(aux_keys),
-            *["nearest"] * len(aux_mask_keys),
-        ]
+
+    (
+        adc_keys,
+        non_adc_keys,
+        intp,
+        intp_resampling_augmentations,
+    ) = build_interpolation_lists(
+        keys,
+        mask_image_keys,
+        adc_keys,
+        aux_keys,
+        aux_mask_keys,
+        n_label_interpolations=len(label_keys),
     )
     all_keys = [*keys, *label_keys, *aux_keys, *aux_mask_keys]
     all_keys_t = [*all_keys, *feature_keys]
@@ -680,46 +657,36 @@ def main(arguments):
                 )
             )
 
-        encoder = None
-        if args.net_type == "pretrained_encoder_unet":
-            if args.encoder_checkpoint is None:
-                raise ValueError(
-                    "--encoder_checkpoint is required when "
-                    "--net_type pretrained_encoder_unet"
-                )
-            encoder = initialise_ssl_from_ckpt(args.encoder_checkpoint[0])
-            encoder_lr = args.lr_encoder
-            if encoder_lr == 0.0:
-                for param in encoder.parameters():
-                    param.requires_grad = False
-        else:
-            encoder_lr = args.lr_encoder
-
-        unet = get_segmentation_network(
-            net_type=args.net_type,
-            network_config=network_config,
-            bottleneck_classification=args.bottleneck_classification,
-            clinical_feature_keys=feature_keys,
-            all_aux_keys=aux_keys,
-            clinical_feature_params=all_feature_params,
-            clinical_feature_key_net=feature_key_net,
-            aux_key_net=aux_key_net,
+        encoder, encoder_lr = resolve_encoder(
+            args, freeze_encoder_at_zero_lr=True
+        )
+        network_args = build_network_args(
+            args,
+            network_config,
+            n_classes,
+            keys,
+            feature_keys,
+            aux_keys,
+            aux_key_net,
+            feature_key_net,
+            all_feature_params,
+            encoder,
             max_epochs=args.max_epochs,
-            encoder=None if encoder is None else [encoder],
             picai_eval=args.picai_eval,
             lr_encoder=encoder_lr,
-            start_decay=args.start_decay,
-            warmup_steps=args.warmup_steps,
             deep_supervision=args.deep_supervision,
-            n_classes=n_classes,
-            keys=keys,
-            optimizer_str=args.optimizer,
-            train_loader_call=train_loader_call,
-            random_crop_size=args.random_crop_size,
+            semi_supervised=args.semi_supervised,
             crop_size=args.crop_size,
             pad_size=args.pad_size,
             resize_size=args.resize_size,
-            semi_supervised=args.semi_supervised,
+            train_loader_call=train_loader_call,
+            random_crop_size=args.random_crop_size,
+        )
+        network_args["optimizer_str"] = args.optimizer
+        network_args["start_decay"] = args.start_decay
+        network_args["warmup_steps"] = args.warmup_steps
+        unet = get_segmentation_network(
+            **network_args,
             max_steps_optim=max_steps_optim,
             optimizer_eps=optimizer_eps_from_precision(args.precision),
         )
