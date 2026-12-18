@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from typing import Any
 
+import numpy as np
 import torch
 
 from adell_mri.modules.classification.losses import OrdinalSigmoidalLoss
@@ -21,6 +22,37 @@ from adell_mri.utils.network_factories import (
 )
 from adell_mri.utils.optimizer_factory import optimizer_eps_from_precision
 from adell_mri.utils.pl_utils import coerce_metric_value
+
+
+def compute_clinical_feature_moments(
+    train_list: list[dict],
+    clinical_feature_keys: list[str],
+    compute: bool = True,
+) -> tuple:
+    """
+    Computes the means and standard deviations of tabular features.
+
+    Args:
+        train_list (list[dict]): training records.
+        clinical_feature_keys (list[str]): tabular feature keys.
+        compute (bool, optional): whether to compute the moments
+            (deconfounding bypasses them). Defaults to True.
+
+    Returns:
+        tuple: ``(means, stds)`` (None, None if not computed).
+    """
+    if compute and len(clinical_feature_keys) > 0:
+        clinical_feature_values = [
+            [train_sample[k] for train_sample in train_list]
+            for k in clinical_feature_keys
+        ]
+        clinical_feature_values = np.array(
+            clinical_feature_values, dtype=np.float32
+        )
+        return np.mean(clinical_feature_values, axis=1), np.std(
+            clinical_feature_values, axis=1
+        )
+    return None, None
 
 
 def decode_test_metric(

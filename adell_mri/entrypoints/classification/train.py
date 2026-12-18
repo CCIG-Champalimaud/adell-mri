@@ -12,6 +12,7 @@ from lightning.pytorch.callbacks import (
 from adell_mri.constants import PREFETCH_FACTOR
 from adell_mri.entrypoints.assemble_args import Parser
 from adell_mri.entrypoints.classification._utils import (
+    compute_clinical_feature_moments,
     configure_loss_fn,
     create_classification_network,
     create_transform_arguments,
@@ -307,19 +308,14 @@ def main(arguments):
         logger.info("Train validation set size=%s", len(train_val_pids))
         logger.info("Validation set size=%s", len(val_idxs))
 
-        if not use_deconfounding(args) and len(clinical_feature_keys) > 0:
-            clinical_feature_values = [
-                [train_sample[k] for train_sample in train_list]
-                for k in clinical_feature_keys
-            ]
-            clinical_feature_values = np.array(
-                clinical_feature_values, dtype=np.float32
-            )
-            clinical_feature_means = np.mean(clinical_feature_values, axis=1)
-            clinical_feature_stds = np.std(clinical_feature_values, axis=1)
-        else:
-            clinical_feature_means = None
-            clinical_feature_stds = None
+        (
+            clinical_feature_means,
+            clinical_feature_stds,
+        ) = compute_clinical_feature_moments(
+            train_list,
+            clinical_feature_keys,
+            compute=not use_deconfounding(args),
+        )
 
         ckpt_metadata = {
             "train_pids": train_pids,
