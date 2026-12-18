@@ -57,7 +57,7 @@ from adell_mri.modules.generative_metrics import (
 )
 from adell_mri.transform_factory import GenerationTransforms
 from adell_mri.utils.dataset import Dataset
-from adell_mri.utils.dataset_filters import ensure_non_empty
+from adell_mri.utils.dataset_filters import apply_excluded_ids, ensure_non_empty
 from adell_mri.utils.generic_utils import safe_collate
 from adell_mri.utils.network_factories import get_generative_network
 from adell_mri.utils.parser import (
@@ -248,12 +248,7 @@ def setup_real_data(
     data_dict = Dataset(args.dataset_json, rng=rng)
     for k in list(data_dict.keys()):
         data_dict[k] = {**data_dict[k], "key": k}
-    if args.excluded_ids is not None:
-        args.excluded_ids = parse_ids(args.excluded_ids, output_format="list")
-        logger.info("Removing IDs specified in --excluded_ids")
-        prev_len = len(data_dict)
-        data_dict.subsample_dataset(excluded_key_list=args.excluded_ids)
-        logger.info("Removed %s IDs", prev_len - len(data_dict))
+    data_dict = apply_excluded_ids(data_dict, args.excluded_ids, logger)
     presence_keys = [*args.image_keys]
     if args.cat_condition_keys is not None:
         presence_keys.extend(args.cat_condition_keys)

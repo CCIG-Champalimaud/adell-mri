@@ -17,18 +17,14 @@ from adell_mri.modules.config_parsing import parse_config_gan
 from adell_mri.modules.diffusion.recipes import get_recipe
 from adell_mri.transform_factory import GenerationTransforms
 from adell_mri.utils.dataset import Dataset
-from adell_mri.utils.dataset_filters import ensure_non_empty
+from adell_mri.utils.dataset_filters import apply_excluded_ids, ensure_non_empty
 from adell_mri.utils.generic_utils import safe_collate
 from adell_mri.utils.logging import get_progress
 from adell_mri.utils.network_factories import (
     get_gan_network,
     get_generative_network,
 )
-from adell_mri.utils.parser import (
-    compose,
-    parse_args_with_params_from,
-    parse_ids,
-)
+from adell_mri.utils.parser import compose, parse_args_with_params_from
 from adell_mri.utils.pl_utils import get_devices, resolve_n_devices
 from adell_mri.utils.python_logging import get_logger
 from adell_mri.utils.torch_utils import (
@@ -422,14 +418,7 @@ def main(arguments):
         data_dict = Dataset(args.dataset_json, rng=rng)
         for k in list(data_dict.keys()):
             data_dict[k] = {**data_dict[k], "key": k}
-        if args.excluded_ids is not None:
-            args.excluded_ids = parse_ids(
-                args.excluded_ids, output_format="list"
-            )
-            logger.info("Removing IDs specified in --excluded_ids")
-            prev_len = len(data_dict)
-            data_dict.subsample_dataset(excluded_key_list=args.excluded_ids)
-            logger.info("Removed %s IDs", prev_len - len(data_dict))
+        data_dict = apply_excluded_ids(data_dict, args.excluded_ids, logger)
         data_dict.filter_dictionary(
             filters_presence=presence_keys,
             filters=args.filter_on_keys,
