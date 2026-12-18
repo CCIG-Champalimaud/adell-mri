@@ -14,6 +14,7 @@ from adell_mri.entrypoints.classification.predict_utils import (
     predict_sample,
     resolve_checkpoint_list,
     resolve_postprocessing,
+    resolve_prediction_ids,
 )
 from adell_mri.modules.classification.pl import GenericEnsemblePL
 from adell_mri.modules.config_parsing import (
@@ -25,7 +26,7 @@ from adell_mri.transform_factory.transforms import ClassificationTransforms
 from adell_mri.utils.dataset import Dataset
 from adell_mri.utils.dataset_filters import apply_excluded_ids, ensure_non_empty
 from adell_mri.utils.network_factories import get_classification_network
-from adell_mri.utils.parser import parse_args_with_params_from, parse_ids
+from adell_mri.utils.parser import parse_args_with_params_from
 from adell_mri.utils.python_logging import get_logger
 from adell_mri.utils.torch_utils import (
     ensure_gpu_visibility,
@@ -168,10 +169,7 @@ def main(arguments):
     )
 
     global_output = []
-    if args.prediction_ids:
-        prediction_ids = parse_ids(args.prediction_ids, "list")
-    else:
-        prediction_ids = [[k for k in data_dict]]
+    prediction_ids = resolve_prediction_ids(args.prediction_ids, data_dict)
     for iteration in range(len(prediction_ids)):
         curr_prediction_ids = [
             pid for pid in prediction_ids[iteration] if pid in data_dict

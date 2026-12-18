@@ -7,7 +7,10 @@ from lightning.pytorch import Trainer
 
 from adell_mri.constants import DEFAULT_SEED
 from adell_mri.entrypoints.assemble_args import Parser
-from adell_mri.entrypoints.classification._utils import decode_test_metric
+from adell_mri.entrypoints.classification._utils import (
+    decode_test_metric,
+    resolve_n_classes_and_labels,
+)
 from adell_mri.modules.classification.pl import GenericEnsemblePL
 from adell_mri.modules.config_parsing import (
     parse_config_cat,
@@ -103,22 +106,9 @@ def main(arguments):
         data_dict.filter_dictionary(
             filters=[f"{k}!=nan" for k in clinical_feature_keys]
         )
-    all_classes = []
-    for k in data_dict:
-        C = data_dict[k][args.label_keys]
-        if isinstance(C, list):
-            C = max(C)
-        all_classes.append(str(C))
-    label_groups = None
-    if args.label_groups is not None:
-        n_classes = len(args.label_groups)
-        label_groups = [
-            label_group.split(",") for label_group in args.label_groups
-        ]
-    elif args.positive_labels is None:
-        n_classes = len(args.possible_labels)
-    else:
-        n_classes = 2
+    n_classes, label_groups, _, _ = resolve_n_classes_and_labels(
+        args, data_dict
+    )
 
     ensure_non_empty(
         data_dict,
