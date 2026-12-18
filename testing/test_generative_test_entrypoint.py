@@ -234,7 +234,7 @@ def test_autoencoder_reconstruction_and_memorization_metrics(dataset, tmp_path):
             *dataset_test_arguments(dataset),
             "--checkpoint",
             checkpoint,
-            "--prediction_ids",
+            "--test_ids",
             ",".join(TEST_IDS),
             "--distribution_metrics",
             "fid",
@@ -289,7 +289,7 @@ def test_gan_checkpoint_metrics(dataset, tmp_path):
             *dataset_test_arguments(dataset),
             "--checkpoint",
             checkpoint,
-            "--prediction_ids",
+            "--test_ids",
             ",".join(TEST_IDS),
             "--distribution_metrics",
             "fid",
@@ -430,17 +430,23 @@ def test_generated_dir_without_real_reference_raises(dataset, tmp_path):
         )
 
 
-def test_missing_feature_extractor_raises(dataset, tmp_path):
-    with pytest.raises(ValueError, match="feature extractor"):
+def test_missing_feature_extractor_skips_distribution_metrics(
+    dataset, tmp_path, caplog
+):
+    with caplog.at_level("WARNING"):
         run_test(
             [
                 *base_test_arguments(dataset, tmp_path),
-                "--dataset_json",
-                dataset["dataset"],
+                *dataset_test_arguments(dataset),
                 "--distribution_metrics",
                 "fid",
             ]
         )
+    assert "skipping the distribution metrics" in caplog.text
+    metrics = read_metrics(tmp_path / "metrics.csv")
+    # no distribution metrics were computed (no features accumulated)
+    assert not any(key.startswith("fid") for key in metrics)
+    assert metrics["n_real_samples"] == 0
 
 
 def test_ldm_unconditional_sampling_metrics(dataset, tmp_path):
