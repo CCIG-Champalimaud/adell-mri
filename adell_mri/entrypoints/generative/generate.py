@@ -12,13 +12,12 @@ from adell_mri.entrypoints.generative.autoencoder import (
     attach_autoencoder,
     load_autoencoder,
 )
-from adell_mri.entrypoints.generative.train_3d import return_first_not_none
 from adell_mri.modules.config_parsing import parse_config_gan
 from adell_mri.modules.diffusion.recipes import get_recipe
 from adell_mri.transform_factory import GenerationTransforms
 from adell_mri.utils.dataset import Dataset
 from adell_mri.utils.dataset_filters import apply_excluded_ids, ensure_non_empty
-from adell_mri.utils.generic_utils import safe_collate
+from adell_mri.utils.generic_utils import return_first_not_none, safe_collate
 from adell_mri.utils.logging import get_progress
 from adell_mri.utils.network_factories import (
     get_gan_network,

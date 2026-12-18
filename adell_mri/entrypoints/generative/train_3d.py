@@ -19,7 +19,11 @@ from adell_mri.modules.diffusion.recipes import DDPM_RECIPE, LDM_RECIPE
 from adell_mri.transform_factory import GenerationTransforms, get_augmentations
 from adell_mri.utils.dataset import Dataset
 from adell_mri.utils.dataset_filters import ensure_non_empty
-from adell_mri.utils.generic_utils import collate_last_slice, safe_collate
+from adell_mri.utils.generic_utils import (
+    collate_last_slice,
+    return_first_not_none,
+    safe_collate,
+)
 from adell_mri.utils.monai_transforms import RandomSlices
 from adell_mri.utils.network_factories import (
     get_gan_network,
@@ -113,12 +117,6 @@ def get_mean_and_std(d: dict, regression_keys: list[str]):
     means = [np.mean(values[k]) for k in values]
     stds = [np.std(values[k]) for k in values]
     return means, stds
-
-
-def return_first_not_none(*size_list):
-    for size in size_list:
-        if size is not None:
-            return size
 
 
 def main(arguments):

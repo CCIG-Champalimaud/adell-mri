@@ -43,7 +43,6 @@ from adell_mri.entrypoints.generative.generate import (
     image_to_sitk_array,
     resolve_generation_size,
 )
-from adell_mri.entrypoints.generative.train_3d import return_first_not_none
 from adell_mri.modules.diffusion.recipes import get_recipe
 from adell_mri.modules.generative_metrics import (
     FeatureAccumulator,
@@ -58,7 +57,7 @@ from adell_mri.modules.generative_metrics import (
 from adell_mri.transform_factory import GenerationTransforms
 from adell_mri.utils.dataset import Dataset
 from adell_mri.utils.dataset_filters import apply_excluded_ids, ensure_non_empty
-from adell_mri.utils.generic_utils import safe_collate
+from adell_mri.utils.generic_utils import return_first_not_none, safe_collate
 from adell_mri.utils.network_factories import get_generative_network
 from adell_mri.utils.parser import (
     compose,

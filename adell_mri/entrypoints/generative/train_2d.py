@@ -15,7 +15,7 @@ from adell_mri.modules.diffusion.recipes import DDPM_RECIPE
 from adell_mri.transform_factory import GenerationTransforms, get_augmentations
 from adell_mri.utils.dicom_dataset import filter_dicom_dict_on_presence
 from adell_mri.utils.dicom_loader import DICOMDataset, SliceSampler
-from adell_mri.utils.generic_utils import safe_collate
+from adell_mri.utils.generic_utils import return_first_not_none, safe_collate
 from adell_mri.utils.network_factories import (
     get_gan_network,
     get_generative_network,
@@ -71,12 +71,6 @@ def get_mean_and_std(d: dict, regression_keys: list[str]):
     means = [np.mean(values[k]) for k in values]
     stds = [np.std(values[k]) for k in values]
     return means, stds
-
-
-def return_first_not_none(*size_list):
-    for size in size_list:
-        if size is not None:
-            return size
 
 
 def main(arguments):

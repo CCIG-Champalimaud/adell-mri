@@ -40,12 +40,6 @@ from adell_mri.utils.torch_utils import (
 torch.backends.cudnn.benchmark = True
 
 
-def keep_first_not_none(*args):
-    for arg in args:
-        if arg is not None:
-            return arg
-
-
 def main(arguments):
     logger = get_python_logger(__name__)
     parser = Parser()
