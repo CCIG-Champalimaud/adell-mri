@@ -10,7 +10,9 @@ from lightning.pytorch.callbacks import (
 from adell_mri.constants import PREFETCH_FACTOR
 from adell_mri.entrypoints.assemble_args import Parser
 from adell_mri.entrypoints.classification._utils import (
+    configure_loss_fn,
     decode_classification_metric,
+    resolve_n_classes_and_labels,
 )
 from adell_mri.modules.classification.pl import (
     MultipleInstanceClassifierPL,
@@ -54,6 +56,7 @@ from adell_mri.utils.python_logging import get_logger as get_python_logger
 from adell_mri.utils.samplers import get_train_sampler
 from adell_mri.utils.torch_utils import (
     ensure_gpu_visibility,
+    get_class_weights,
     get_generator_and_rng,
     set_classification_layer_bias,
 )
@@ -158,23 +161,9 @@ def main(arguments):
     presence_keys = args.image_keys + [args.label_keys]
     data_dict.apply_filters(**vars(args), presence_keys=presence_keys)
 
-    all_classes = []
-    for k in data_dict:
-        C = data_dict[k][args.label_keys]
-        if isinstance(C, list):
-            C = max(C)
-        all_classes.append(str(C))
-
-    label_groups = None
-    if args.label_groups is not None:
-        n_classes = len(args.label_groups)
-        label_groups = [
-            label_group.split(",") for label_group in args.label_groups
-        ]
-    elif args.positive_labels is None:
-        n_classes = len(args.possible_labels)
-    else:
-        n_classes = 2
+    n_classes, label_groups, _, all_classes = resolve_n_classes_and_labels(
+        args, data_dict
+    )
 
     ensure_non_empty(
         data_dict,
@@ -355,47 +344,22 @@ def main(arguments):
         ensure_gpu_visibility(args.dev)
 
         # get class weights if necessary
-        class_weights = None
-        if args.class_weights is not None:
-            if args.class_weights[0] == "adaptive":
-                if n_classes == 2:
-                    pos = len([x for x in classes if x in args.positive_labels])
-                    neg = len(classes) - pos
-                    weight_neg = (1 / neg) * (len(classes) / 2.0)
-                    weight_pos = (1 / pos) * (len(classes) / 2.0)
-                    class_weights = weight_pos / weight_neg
-                    class_weights = torch.as_tensor(
-                        np.array(class_weights),
-                        device=args.dev.split(":")[0],
-                        dtype=torch.float32,
-                    )
-                else:
-                    pos = {k: 0 for k in args.possible_labels}
-                    for c in classes:
-                        pos[c] += 1
-                    pos = np.array([pos[k] for k in pos])
-                    class_weights = (1 / pos) * (len(classes) / 2.0)
-                    class_weights = torch.as_tensor(
-                        np.array(class_weights),
-                        device=args.dev.split(":")[0],
-                        dtype=torch.float32,
-                    )
-            else:
-                class_weights = [float(x) for x in args.class_weights]
-                if class_weights is not None:
-                    class_weights = torch.as_tensor(
-                        np.array(class_weights),
-                        device=args.dev.split(":")[0],
-                        dtype=torch.float32,
-                    )
+        class_weights = get_class_weights(
+            args.class_weights,
+            classes=classes,
+            n_classes=n_classes,
+            positive_labels=args.positive_labels,
+            possible_labels=args.possible_labels,
+        )
+        if class_weights is not None:
+            class_weights = torch.as_tensor(
+                np.array(class_weights),
+                device=args.dev.split(":")[0],
+                dtype=torch.float32,
+            )
 
         logger.info("Initializing loss with class_weights: %s", class_weights)
-        if n_classes == 2:
-            network_config["loss_fn"] = torch.nn.BCEWithLogitsLoss(
-                class_weights
-            )
-        else:
-            network_config["loss_fn"] = torch.nn.CrossEntropyLoss(class_weights)
+        configure_loss_fn(network_config, n_classes, class_weights)
 
         def train_loader_call(augment: bool = True):
             return monai.data.ThreadDataLoader(

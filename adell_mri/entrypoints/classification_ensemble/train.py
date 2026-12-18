@@ -7,13 +7,16 @@ from lightning.pytorch.callbacks import EarlyStopping, RichProgressBar
 
 from adell_mri.constants import PREFETCH_FACTOR
 from adell_mri.entrypoints.assemble_args import Parser
+from adell_mri.entrypoints.classification._utils import (
+    configure_loss_fn,
+    resolve_n_classes_and_labels,
+)
 from adell_mri.modules.classification.pl import GenericEnsemblePL
 from adell_mri.modules.config_parsing import (
     parse_config_cat,
     parse_config_ensemble,
     parse_config_unet,
 )
-from adell_mri.modules.losses import OrdinalSigmoidalLoss
 from adell_mri.transform_factory import get_augmentations
 from adell_mri.transform_factory.transforms import ClassificationTransforms
 from adell_mri.utils.dataset import Dataset
@@ -176,22 +179,9 @@ def main(arguments):
         filters=[f"{k}!=nan" for k in clinical_feature_keys]
     )
 
-    all_classes = []
-    for k in data_dict:
-        C = data_dict[k][args.label_keys]
-        if isinstance(C, list):
-            C = max(C)
-        all_classes.append(str(C))
-    label_groups = None
-    if args.label_groups is not None:
-        n_classes = len(args.label_groups)
-        label_groups = [
-            label_group.split(",") for label_group in args.label_groups
-        ]
-    elif args.positive_labels is None:
-        n_classes = len(args.possible_labels)
-    else:
-        n_classes = 2
+    n_classes, label_groups, _, all_classes = resolve_n_classes_and_labels(
+        args, data_dict
+    )
 
     ensure_non_empty(
         data_dict,
@@ -440,19 +430,12 @@ def main(arguments):
         python_logger.info(
             "Initializing loss with class_weights: %s", class_weights
         )
-        objective = args.objective
-        if n_classes == 2:
-            ensemble_config["loss_fn"] = torch.nn.BCEWithLogitsLoss(
-                class_weights
-            )
-        elif objective == "ord":
-            ensemble_config["loss_fn"] = OrdinalSigmoidalLoss(
-                n_classes, class_weights
-            )
-        else:
-            ensemble_config["loss_fn"] = torch.nn.CrossEntropyLoss(
-                class_weights
-            )
+        configure_loss_fn(
+            ensemble_config,
+            n_classes,
+            class_weights,
+            objective=args.objective,
+        )
 
         def train_loader_call(augment: bool = True):
             return monai.data.ThreadDataLoader(
@@ -519,7 +502,7 @@ def main(arguments):
                         if args.encoder_checkpoint is None
                         else args.encoder_checkpoint[i]
                     ),
-                    objective=objective,
+                    objective=args.objective,
                     lr_encoder=getattr(args, "lr_encoder", None),
                 )
                 for i, (net_type, network_config) in enumerate(
