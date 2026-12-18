@@ -9,6 +9,9 @@ from lightning.pytorch.callbacks import RichProgressBar
 from adell_mri.constants import PREFETCH_FACTOR
 from adell_mri.entrypoints.assemble_args import Parser
 from adell_mri.entrypoints.cli_utils import fail
+from adell_mri.entrypoints.generative._model_loading import (
+    get_conditional_specification,
+)
 from adell_mri.modules.config_parsing import parse_config_gan
 from adell_mri.modules.diffusion.recipes import DDPM_RECIPE
 from adell_mri.transform_factory import GenerationTransforms, get_augmentations
@@ -47,16 +50,6 @@ from adell_mri.utils.torch_utils import (
     get_global_rank,
     load_checkpoint_to_model,
 )
-
-
-def get_conditional_specification(d: dict, cond_key: str):
-    possible_values = []
-    for k in d:
-        if cond_key in d[k]:
-            v = d[k][cond_key]
-            if v not in possible_values:
-                possible_values.append(d[k][cond_key])
-    return possible_values
 
 
 def get_mean_and_std(d: dict, regression_keys: list[str]):
@@ -174,7 +167,7 @@ def main(arguments):
     with_conditioning = False
     if args.cat_condition_keys is not None:
         categorical_specification = [
-            get_conditional_specification(data_dict, k)
+            get_conditional_specification(data_dict, k, sort=False)
             for k in args.cat_condition_keys
         ]
         all_keys.extend(args.cat_condition_keys)

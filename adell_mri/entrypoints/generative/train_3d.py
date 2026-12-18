@@ -8,6 +8,9 @@ from sklearn.model_selection import GroupShuffleSplit, train_test_split
 
 from adell_mri.constants import PREFETCH_FACTOR
 from adell_mri.entrypoints.assemble_args import Parser
+from adell_mri.entrypoints.generative._model_loading import (
+    get_conditional_specification,
+)
 from adell_mri.entrypoints.generative.autoencoder import (
     attach_autoencoder,
     ensure_autoencoder,
@@ -58,16 +61,6 @@ from adell_mri.utils.torch_utils import (
     get_generator_and_rng,
     load_checkpoint_to_model,
 )
-
-
-def get_conditional_specification(d: dict, cond_key: str):
-    possible_values = []
-    for k in d:
-        if cond_key in d[k]:
-            v = d[k][cond_key]
-            if v not in possible_values:
-                possible_values.append(d[k][cond_key])
-    return sorted(possible_values)
 
 
 def split_records(
@@ -212,7 +205,7 @@ def main(arguments):
     with_conditioning = False
     if args.cat_condition_keys is not None:
         categorical_specification = [
-            get_conditional_specification(data_dict, k)
+            get_conditional_specification(data_dict, k, sort=True)
             for k in args.cat_condition_keys
         ]
         presence_keys.extend(args.cat_condition_keys)
