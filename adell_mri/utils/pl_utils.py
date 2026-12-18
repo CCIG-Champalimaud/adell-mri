@@ -650,6 +650,70 @@ def get_pl_logger(
 get_logger = get_pl_logger
 
 
+def coerce_metric_value(out: Any) -> float:
+    """
+    Coerces a Lightning metric output to a float.
+
+    Args:
+        out (Any): metric output (tensor, float or array-like).
+
+    Returns:
+        float: the metric value.
+
+    Raises:
+        ValueError: if the metric cannot be converted.
+    """
+    try:
+        return float(out.detach().numpy())
+    except Exception:
+        return float(out)
+
+
+def log_test_metrics(
+    csv_logger: Any,
+    test_metrics: dict,
+    ckpt_key: str,
+    val_fold: int | None,
+    n_train: int,
+    n_val: int,
+    decode: Any,
+    logger: Any,
+    log_method: Any = None,
+) -> None:
+    """
+    Logs test metrics from a Lightning ``trainer.test`` run to a CSV
+    logger.
+
+    Args:
+        csv_logger (Any): CSV logger with a ``log`` method.
+        test_metrics (dict): metrics as returned by ``trainer.test``.
+        ckpt_key (str): checkpoint key ("last" or "best").
+        val_fold (int | None): validation fold index.
+        n_train (int): number of training samples.
+        n_val (int): number of validation samples.
+        decode (Any): callable mapping ``(metric_name, output)`` to a list
+            of ``(metric_name, index, value)`` tuples.
+        logger (Any): python logger.
+        log_method (Any, optional): callable used to log each row.
+            Defaults to None (``logger.info``).
+    """
+    if log_method is None:
+        log_method = logger.info
+    for metric_name, out in test_metrics.items():
+        for metric, index, value in decode(metric_name, out):
+            row = {
+                "metric": metric,
+                "checkpoint": ckpt_key,
+                "val_fold": val_fold,
+                "idx": index,
+                "value": value,
+                "n_train": n_train,
+                "n_val": n_val,
+            }
+            csv_logger.log(row)
+            log_method(row)
+
+
 def get_ema_callback(
     args: Any,
     steps_per_epoch: int,

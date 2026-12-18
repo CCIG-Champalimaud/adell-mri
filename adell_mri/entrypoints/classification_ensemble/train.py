@@ -31,6 +31,7 @@ from adell_mri.utils.parser import (
 from adell_mri.utils.pl_callbacks import SpectralNorm
 from adell_mri.utils.pl_utils import (
     build_trainer,
+    coerce_metric_value,
     delete_checkpoints,
     get_batch_size_and_steps_per_epoch,
     get_ckpt_callback,
@@ -38,6 +39,7 @@ from adell_mri.utils.pl_utils import (
     get_ema_callback,
     get_logger,
     log_steps_per_epoch,
+    log_test_metrics,
     resolve_n_devices,
     teardown_everything,
 )
@@ -645,31 +647,30 @@ def main(arguments):
                 weights_only=False,
             )
             test_metrics = test_metrics[0]
-            for k in test_metrics:
-                out = test_metrics[k]
-                try:
-                    value = float(out.detach().numpy())
-                except Exception:
-                    value = float(out)
+
+            def decode_ensemble_metric(k, out):
+                value = coerce_metric_value(out)
                 if n_classes > 2:
-                    k = k.split("_")
-                    if k[-1].isdigit():
-                        k, idx = "_".join(k[:-1]), k[-1]
+                    k_split = k.split("_")
+                    if k_split[-1].isdigit():
+                        k, idx = "_".join(k_split[:-1]), k_split[-1]
                     else:
-                        k, idx = "_".join(k), 0
+                        k, idx = "_".join(k_split), 0
                 else:
                     idx = 0
-                x = {
-                    "metric": k,
-                    "checkpoint": ckpt_key,
-                    "val_fold": val_fold,
-                    "idx": idx,
-                    "value": value,
-                    "n_train": len(train_pids),
-                    "n_val": len(val_pids),
-                }
-                csv_logger.log(x)
-                python_logger.debug(str(x))
+                return [(k, idx, value)]
+
+            log_test_metrics(
+                csv_logger,
+                test_metrics,
+                ckpt_key,
+                val_fold,
+                len(train_pids),
+                len(val_pids),
+                decode_ensemble_metric,
+                python_logger,
+                log_method=lambda row: python_logger.debug(str(row)),
+            )
 
         if args.delete_checkpoints is True:
             delete_checkpoints(trainer)

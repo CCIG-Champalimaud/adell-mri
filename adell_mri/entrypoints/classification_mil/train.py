@@ -9,6 +9,9 @@ from lightning.pytorch.callbacks import (
 
 from adell_mri.constants import PREFETCH_FACTOR
 from adell_mri.entrypoints.assemble_args import Parser
+from adell_mri.entrypoints.classification._utils import (
+    decode_classification_metric,
+)
 from adell_mri.modules.classification.pl import (
     MultipleInstanceClassifierPL,
     TransformableTransformerPL,
@@ -43,6 +46,7 @@ from adell_mri.utils.pl_utils import (
     get_ema_callback,
     get_logger,
     log_steps_per_epoch,
+    log_test_metrics,
     resolve_n_devices,
     teardown_everything,
 )
@@ -582,37 +586,16 @@ def main(arguments):
                 ckpt_path=ckpt_key,
                 weights_only=False,
             )[0]
-            for k in test_metrics:
-                out = test_metrics[k]
-                if n_classes == 2:
-                    try:
-                        value = float(out.detach().numpy())
-                    except Exception:
-                        value = float(out)
-                    x = {
-                        "metric": k,
-                        "checkpoint": ckpt_key,
-                        "val_fold": val_fold,
-                        "idx": 0,
-                        "value": value,
-                        "n_train": len(train_pids),
-                        "n_val": len(val_pids),
-                    }
-                    csv_logger.log(x)
-                    logger.info(x)
-                else:
-                    for i, v in enumerate(out):
-                        x = {
-                            "metric": k,
-                            "checkpoint": ckpt_key,
-                            "val_fold": val_fold,
-                            "idx": i,
-                            "value": v,
-                            "n_train": len(train_pids),
-                            "n_val": len(val_pids),
-                        }
-                        csv_logger.log(x)
-                        logger.info(x)
+            log_test_metrics(
+                csv_logger,
+                test_metrics,
+                ckpt_key,
+                val_fold,
+                len(train_pids),
+                len(val_pids),
+                lambda k, out: decode_classification_metric(k, out, n_classes),
+                logger,
+            )
             trainer.test_loop._results.clear()
 
         teardown_everything(
