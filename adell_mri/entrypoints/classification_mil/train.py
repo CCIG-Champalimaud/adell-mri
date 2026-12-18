@@ -1,5 +1,3 @@
-import ast
-
 import monai
 import numpy as np
 import torch
@@ -31,7 +29,11 @@ from adell_mri.utils.monai_transforms import (
     EinopsRearranged,
     ScaleIntensityAlongDimd,
 )
-from adell_mri.utils.parser import parse_args_with_params_from, parse_ids
+from adell_mri.utils.parser import (
+    merge_augment_args,
+    parse_args_with_params_from,
+    parse_ids,
+)
 from adell_mri.utils.pl_callbacks import EMACallback, SpectralNorm
 from adell_mri.utils.pl_utils import (
     GPULock,
@@ -215,11 +217,8 @@ def main(arguments):
         "augment": args.augment,
         "t2_keys": t2_keys,
         "image_keys": keys,
-    } | (
-        ast.literal_eval(args.augment_args)
-        if args.augment_args is not None
-        else {}
-    )
+    }
+    augment_arguments = merge_augment_args(augment_arguments, args.augment_args)
 
     final_transforms = [
         EinopsRearranged("image", "c h w d -> 1 h w (d c)"),

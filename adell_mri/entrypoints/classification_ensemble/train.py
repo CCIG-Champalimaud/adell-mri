@@ -1,4 +1,3 @@
-import ast
 from copy import deepcopy
 
 import monai
@@ -25,7 +24,11 @@ from adell_mri.utils.generic_utils import safe_collate
 from adell_mri.utils.logging import CSVLogger
 from adell_mri.utils.network_factories import get_classification_network
 from adell_mri.utils.optimizer_factory import optimizer_eps_from_precision
-from adell_mri.utils.parser import parse_args_with_params_from, parse_ids
+from adell_mri.utils.parser import (
+    merge_augment_args,
+    parse_args_with_params_from,
+    parse_ids,
+)
 from adell_mri.utils.pl_callbacks import EMACallback, SpectralNorm
 from adell_mri.utils.pl_utils import (
     delete_checkpoints,
@@ -261,11 +264,8 @@ def main(arguments):
         "image_keys": keys,
         "label_keys": [mask_key] if mask_key is not None else None,
         "data_range": (0.0, 1.0),
-    } | (
-        ast.literal_eval(args.augment_args)
-        if args.augment_args is not None
-        else {}
-    )
+    }
+    augment_arguments = merge_augment_args(augment_arguments, args.augment_args)
 
     transform_factory = ClassificationTransforms(**transform_arguments)
     transforms_train = transform_factory.transforms(

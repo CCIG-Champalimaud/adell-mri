@@ -5,6 +5,7 @@ a given YAML configuration file.
 """
 
 import argparse
+import ast
 import importlib
 import json
 import os
@@ -157,6 +158,29 @@ def merge_args(
         else:
             raise KeyError("{} is not an ArgumentParser argument".format(k))
     return args
+
+
+def merge_augment_args(
+    augmentation_arguments: dict, augment_args: str | None
+) -> dict:
+    """
+    Merges CLI augmentation arguments into an augmentation argument dict.
+
+    Args:
+        augmentation_arguments (dict): base augmentation arguments.
+        augment_args (str | None): Python dict literal (parsed with
+            ``ast.literal_eval``) with augmentation argument overrides.
+            Defaults to None (no overrides).
+
+    Returns:
+        dict: the merged augmentation arguments.
+
+    Raises:
+        ValueError: if ``augment_args`` is not a valid Python dict literal.
+    """
+    if augment_args is None:
+        return augmentation_arguments
+    return augmentation_arguments | ast.literal_eval(augment_args)
 
 
 def compose(

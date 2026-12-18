@@ -1,4 +1,3 @@
-import ast
 from copy import deepcopy
 
 import monai
@@ -31,7 +30,7 @@ from adell_mri.utils.monai_transforms import (
     RandomSlices,
     SlicesToFirst,
 )
-from adell_mri.utils.parser import parse_ids
+from adell_mri.utils.parser import merge_augment_args, parse_ids
 from adell_mri.utils.pl_callbacks import EMACallback, SpectralNorm
 from adell_mri.utils.pl_utils import (
     get_batch_size_and_steps_per_epoch,
@@ -280,10 +279,9 @@ def main(arguments):
             "t2_keys": t2_keys,
             "random_crop_size": args.random_crop_size,
             "n_crops": args.n_crops,
-        } | (
-            ast.literal_eval(args.augment_args)
-            if args.augment_args is not None
-            else {}
+        }
+        augment_arguments = merge_augment_args(
+            augment_arguments, args.augment_args
         )
         if args.random_crop_size:
             get_all_crops_transform = [

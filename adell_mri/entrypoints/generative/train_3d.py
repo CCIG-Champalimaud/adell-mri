@@ -1,4 +1,3 @@
-import ast
 import sys
 
 import monai
@@ -27,7 +26,11 @@ from adell_mri.utils.network_factories import (
     get_generative_network,
 )
 from adell_mri.utils.optimizer_factory import optimizer_eps_from_precision
-from adell_mri.utils.parser import compose, parse_args_with_params_from
+from adell_mri.utils.parser import (
+    compose,
+    merge_augment_args,
+    parse_args_with_params_from,
+)
 from adell_mri.utils.pl_callbacks import (
     EMACallback,
     LogImageFromDiffusionProcess,
@@ -310,11 +313,8 @@ def main(arguments):
         "t2_keys": all_image_keys,
         "flip_axis": [0],
         "data_range": (-1.0, 1.0),
-    } | (
-        ast.literal_eval(args.augment_args)
-        if args.augment_args is not None
-        else {}
-    )
+    }
+    augmentation_args = merge_augment_args(augmentation_args, args.augment_args)
 
     transform_factory = GenerationTransforms(**transform_arguments)
     transforms_train = transform_factory.transforms(

@@ -1,4 +1,3 @@
-import ast
 import warnings
 
 import monai
@@ -36,7 +35,7 @@ from adell_mri.utils.network_factories import (
     initialise_ssl_from_ckpt,
 )
 from adell_mri.utils.optimizer_factory import optimizer_eps_from_precision
-from adell_mri.utils.parser import parse_ids
+from adell_mri.utils.parser import merge_augment_args, parse_ids
 from adell_mri.utils.pl_callbacks import EMACallback, SpectralNorm
 from adell_mri.utils.pl_utils import (
     get_batch_size_and_steps_per_epoch,
@@ -353,10 +352,9 @@ def main(arguments):
             "random_crop_size": args.random_crop_size,
             "n_crops": args.n_crops,
             "flip_axis": [0, 1, 2],
-        } | (
-            ast.literal_eval(args.augment_args)
-            if args.augment_args is not None
-            else {}
+        }
+        augment_arguments = merge_augment_args(
+            augment_arguments, args.augment_args
         )
         if args.random_crop_size:
             get_all_crops_transform = [
