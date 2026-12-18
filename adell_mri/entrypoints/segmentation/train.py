@@ -43,12 +43,14 @@ from adell_mri.utils.parser import merge_augment_args
 from adell_mri.utils.pl_callbacks import SpectralNorm
 from adell_mri.utils.pl_utils import (
     build_trainer,
+    decode_classification_metric,
     get_batch_size_and_steps_per_epoch,
     get_ckpt_callback,
     get_devices,
     get_ema_callback,
     get_logger,
     log_steps_per_epoch,
+    log_test_metrics,
     resolve_n_devices,
     teardown_everything,
 )
@@ -754,37 +756,17 @@ def main(arguments):
                 ckpt_path=ckpt_key,
                 weights_only=False,
             )[0]
-            for k in test_metrics:
-                out = test_metrics[k]
-                if n_classes == 2:
-                    try:
-                        value = float(out.detach().numpy())
-                    except Exception:
-                        value = float(out)
-                    x = {
-                        "metric": k,
-                        "checkpoint": ckpt_key,
-                        "val_fold": val_fold,
-                        "idx": 0,
-                        "value": value,
-                        "n_train": len(train_pids),
-                        "n_val": len(val_pids),
-                    }
-                    csv_logger.log(x)
-                    logger.info("%s", x)
-                else:
-                    for i, v in enumerate(out):
-                        x = {
-                            "metric": k,
-                            "checkpoint": ckpt_key,
-                            "val_fold": val_fold,
-                            "idx": i,
-                            "value": v,
-                            "n_train": len(train_pids),
-                            "n_val": len(val_pids),
-                        }
-                        csv_logger.log(x)
-                        logger.info("%s", x)
+            log_test_metrics(
+                csv_logger,
+                test_metrics,
+                ckpt_key,
+                val_fold,
+                len(train_pids),
+                len(val_pids),
+                lambda k, out: decode_classification_metric(k, out, n_classes),
+                logger,
+                log_method=lambda row: logger.info("%s", row),
+            )
 
         csv_logger.write()
         logger.info("=" * 80)

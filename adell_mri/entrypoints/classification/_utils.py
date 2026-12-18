@@ -21,6 +21,7 @@ from adell_mri.utils.network_factories import (
     initialise_ssl_from_ckpt,
 )
 from adell_mri.utils.optimizer_factory import optimizer_eps_from_precision
+from adell_mri.utils.pl_utils import decode_classification_metric  # noqa: F401
 from adell_mri.utils.pl_utils import coerce_metric_value
 
 
@@ -119,36 +120,6 @@ def write_bootstrap_auc_rows(
             x = f"{name},{checkpoint},{iteration},{idx},{value}"
             output_file.write(x + "\n")
             logger.info(x)
-
-
-def decode_classification_metric(
-    metric_name: str,
-    out: Any,
-    n_classes: int,
-    objective: str | None = None,
-) -> list[tuple[str, int, float]]:
-    """
-    Decodes a classification metric output into per-index rows.
-
-    Binary classification and ordinal objectives yield a single scalar
-    value; multi-class outputs are split into one row per class index.
-
-    Args:
-        metric_name (str): metric name.
-        out (Any): metric output (tensor or float).
-        n_classes (int): number of classes.
-        objective (str | None, optional): classification objective
-            (``"cat"`` or ``"ord"``). Defaults to None.
-
-    Returns:
-        list[tuple[str, int, float]]: ``(metric_name, class_index, value)``
-            tuples.
-    """
-    if n_classes == 2 or objective == "ord":
-        return [(metric_name, 0, coerce_metric_value(out))]
-    if isinstance(out, float):
-        out = [out]
-    return [(metric_name, i, v) for i, v in enumerate(out)]
 
 
 def use_deconfounding(args) -> bool:

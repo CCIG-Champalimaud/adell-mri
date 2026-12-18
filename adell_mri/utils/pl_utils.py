@@ -669,6 +669,36 @@ def coerce_metric_value(out: Any) -> float:
         return float(out)
 
 
+def decode_classification_metric(
+    metric_name: str,
+    out: Any,
+    n_classes: int,
+    objective: str | None = None,
+) -> list[tuple[str, int, float]]:
+    """
+    Decodes a classification metric output into per-index rows.
+
+    Binary classification and ordinal objectives yield a single scalar
+    value; multi-class outputs are split into one row per class index.
+
+    Args:
+        metric_name (str): metric name.
+        out (Any): metric output (tensor or float).
+        n_classes (int): number of classes.
+        objective (str | None, optional): classification objective
+            (``"cat"`` or ``"ord"``). Defaults to None.
+
+    Returns:
+        list[tuple[str, int, float]]: ``(metric_name, class_index, value)``
+            tuples.
+    """
+    if n_classes == 2 or objective == "ord":
+        return [(metric_name, 0, coerce_metric_value(out))]
+    if isinstance(out, float):
+        out = [out]
+    return [(metric_name, i, v) for i, v in enumerate(out)]
+
+
 def log_test_metrics(
     csv_logger: Any,
     test_metrics: dict,
