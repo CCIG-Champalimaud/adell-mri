@@ -416,6 +416,8 @@ def make_json_serializable(data_structure: Any) -> Any:
         data_structure = data_structure.squeeze().detach().cpu().numpy()
     if isinstance(data_structure, np.ndarray):
         data_structure = data_structure.tolist()
+    if isinstance(data_structure, np.generic):
+        return data_structure.item()
     if isinstance(data_structure, list):
         for i in range(len(data_structure)):
             data_structure[i] = make_json_serializable(data_structure[i])
