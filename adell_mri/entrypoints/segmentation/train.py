@@ -6,7 +6,7 @@ import torch
 from lightning.pytorch import Trainer
 from lightning.pytorch.callbacks import EarlyStopping, RichProgressBar
 from lightning.pytorch.utilities.combined_loader import CombinedLoader
-from sklearn.model_selection import KFold, train_test_split
+from sklearn.model_selection import train_test_split
 
 from adell_mri.entrypoints.assemble_args import Parser
 from adell_mri.modules.config_parsing import parse_config_unet
@@ -18,6 +18,7 @@ from adell_mri.transform_factory.semi_sl_segmentation import (
     get_semi_sl_transforms,
 )
 from adell_mri.utils.dataset import Dataset
+from adell_mri.utils.folds import get_fold_generator
 from adell_mri.utils.generic_utils import (
     collate_last_slice,
     get_loss_param_dict,
@@ -35,7 +36,7 @@ from adell_mri.utils.network_factories import (
     initialise_ssl_from_ckpt,
 )
 from adell_mri.utils.optimizer_factory import optimizer_eps_from_precision
-from adell_mri.utils.parser import merge_augment_args, parse_ids
+from adell_mri.utils.parser import merge_augment_args
 from adell_mri.utils.pl_callbacks import EMACallback, SpectralNorm
 from adell_mri.utils.pl_utils import (
     get_batch_size_and_steps_per_epoch,
@@ -261,30 +262,16 @@ def main(arguments):
     if args.batch_size is not None:
         network_config["batch_size"] = args.batch_size
 
-    if args.folds is None:
-        if args.n_folds > 1:
-            fold_generator = KFold(
-                args.n_folds, shuffle=True, random_state=args.seed
-            ).split(all_pids)
-        else:
-            fold_generator = iter(
-                [train_test_split(range(len(all_pids)), test_size=0.2)]
-            )
-    else:
-        args.folds = parse_ids(args.folds)
-        folds = []
-        for fold_idx, val_ids in enumerate(args.folds):
-            train_idxs = [i for i, x in enumerate(all_pids) if x not in val_ids]
-            val_idxs = [i for i, x in enumerate(all_pids) if x in val_ids]
-            if len(train_idxs) == 0:
-                logger.info("No train samples in fold %s", fold_idx)
-                continue
-            if len(val_idxs) == 0:
-                logger.info("No val samples in fold %s", fold_idx)
-                continue
-            folds.append([train_idxs, val_idxs])
-        args.n_folds = len(folds)
-        fold_generator = iter(folds)
+    fold_generator, args.n_folds = get_fold_generator(
+        all_pids,
+        None,
+        args.n_folds,
+        args.folds,
+        args.seed,
+        logger,
+        stratified=False,
+        excluded_ids=None,
+    )
 
     csv_logger = CSVLogger(args.metric_path, not args.resume_from_last)
     for val_fold in range(args.n_folds):

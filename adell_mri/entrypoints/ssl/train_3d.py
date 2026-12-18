@@ -13,7 +13,7 @@ from adell_mri.entrypoints.cli_utils import fail
 from adell_mri.modules.config_parsing import parse_config_ssl, parse_config_unet
 from adell_mri.transform_factory import SSLTransforms, get_augmentations_ssl
 from adell_mri.utils.dataset import Dataset
-from adell_mri.utils.generic_utils import safe_collate
+from adell_mri.utils.generic_utils import return_first_not_none, safe_collate
 from adell_mri.utils.network_factories import (
     get_ema,
     get_ssl_checkpoint_net_type,

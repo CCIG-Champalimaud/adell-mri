@@ -5,7 +5,6 @@ import numpy as np
 import torch
 from lightning.pytorch import Trainer
 from lightning.pytorch.callbacks import EarlyStopping, RichProgressBar
-from sklearn.model_selection import StratifiedKFold, train_test_split
 
 from adell_mri.constants import PREFETCH_FACTOR
 from adell_mri.entrypoints.assemble_args import Parser
@@ -20,6 +19,7 @@ from adell_mri.transform_factory import get_augmentations
 from adell_mri.transform_factory.transforms import ClassificationTransforms
 from adell_mri.utils.dataset import Dataset
 from adell_mri.utils.dataset_filters import ensure_non_empty
+from adell_mri.utils.folds import get_fold_generator
 from adell_mri.utils.generic_utils import safe_collate
 from adell_mri.utils.logging import CSVLogger
 from adell_mri.utils.network_factories import get_classification_network
@@ -274,41 +274,16 @@ def main(arguments):
     transforms_train.set_random_state(args.seed)
     transforms_val = transform_factory.transforms()
 
-    if args.folds is None:
-        if args.n_folds > 1:
-            fold_generator = StratifiedKFold(
-                args.n_folds, shuffle=True, random_state=args.seed
-            ).split(all_pids, all_classes)
-        else:
-            fold_generator = iter(
-                [train_test_split(range(len(all_pids)), test_size=0.2)]
-            )
-    else:
-        args.folds = parse_ids(args.folds)
-        folds = []
-        for fold_idx, val_ids in enumerate(args.folds):
-            train_idxs = [i for i, x in enumerate(all_pids) if x not in val_ids]
-            val_idxs = [i for i, x in enumerate(all_pids) if x in val_ids]
-            if len(train_idxs) == 0:
-                python_logger.warning("No train samples in fold %s", fold_idx)
-                continue
-            if len(val_idxs) == 0:
-                python_logger.warning("No val samples in fold %s", fold_idx)
-                continue
-            else:
-                N = len(
-                    [
-                        i
-                        for i in train_idxs
-                        if all_pids[i] not in excluded_ids_from_training_data
-                    ]
-                )
-                python_logger.info(
-                    f"Fold {fold_idx}: {N} train samples; {len(val_idxs)} val samples"
-                )
-            folds.append([train_idxs, val_idxs])
-        args.n_folds = len(folds)
-        fold_generator = iter(folds)
+    fold_generator, args.n_folds = get_fold_generator(
+        all_pids,
+        all_classes,
+        args.n_folds,
+        args.folds,
+        args.seed,
+        python_logger,
+        stratified=True,
+        excluded_ids=excluded_ids_from_training_data,
+    )
 
     csv_logger = CSVLogger(args.metric_path, not args.resume_from_last)
     for val_fold in range(args.n_folds):

@@ -20,7 +20,7 @@ from adell_mri.utils.dicom_dataset import (
     filter_dicom_dict_on_presence,
 )
 from adell_mri.utils.dicom_loader import DICOMDataset, SliceSampler
-from adell_mri.utils.generic_utils import safe_collate
+from adell_mri.utils.generic_utils import return_first_not_none, safe_collate
 from adell_mri.utils.network_factories import (
     get_ema,
     get_ssl_checkpoint_net_type,
