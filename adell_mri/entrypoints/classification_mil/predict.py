@@ -1,5 +1,4 @@
 import json
-import sys
 from pathlib import Path
 
 import monai
@@ -24,7 +23,7 @@ from adell_mri.utils.monai_transforms import (
     EinopsRearranged,
     ScaleIntensityAlongDimd,
 )
-from adell_mri.utils.parser import get_params, merge_args, parse_ids
+from adell_mri.utils.parser import parse_args_with_params_from, parse_ids
 from adell_mri.utils.prediction_utils import get_ensemble_prediction
 from adell_mri.utils.python_logging import get_logger
 from adell_mri.utils.torch_utils import (
@@ -75,11 +74,7 @@ def main(arguments):
         ]
     )
 
-    args = parser.parse_args(arguments)
-
-    if args.params_from is not None:
-        param_dict = get_params(args.params_from)
-        args = merge_args(args, param_dict, sys.argv[1:])
+    args = parse_args_with_params_from(parser, arguments)
 
     g, rng = get_generator_and_rng(args.seed)
 

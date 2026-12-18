@@ -1,4 +1,3 @@
-import sys
 from copy import deepcopy
 
 import monai
@@ -19,7 +18,7 @@ from adell_mri.transform_factory.transforms import ClassificationTransforms
 from adell_mri.utils.dataset import Dataset
 from adell_mri.utils.generic_utils import safe_collate
 from adell_mri.utils.network_factories import get_classification_network
-from adell_mri.utils.parser import get_params, merge_args, parse_ids
+from adell_mri.utils.parser import parse_args_with_params_from, parse_ids
 from adell_mri.utils.pl_utils import get_devices
 from adell_mri.utils.python_logging import get_logger
 from adell_mri.utils.torch_utils import load_checkpoint_to_model
@@ -67,11 +66,7 @@ def main(arguments):
         ]
     )
 
-    args = parser.parse_args(arguments)
-
-    if args.params_from is not None:
-        param_dict = get_params(args.params_from)
-        args = merge_args(args, param_dict, sys.argv[1:])
+    args = parse_args_with_params_from(parser, arguments)
 
     accelerator, devices, strategy = get_devices(args.dev)
     n_devices = len(devices) if isinstance(devices, list) else devices

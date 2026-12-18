@@ -1,5 +1,4 @@
 import os
-import sys
 from pathlib import Path
 from typing import Any
 
@@ -24,7 +23,11 @@ from adell_mri.utils.network_factories import (
     get_gan_network,
     get_generative_network,
 )
-from adell_mri.utils.parser import compose, get_params, merge_args, parse_ids
+from adell_mri.utils.parser import (
+    compose,
+    parse_args_with_params_from,
+    parse_ids,
+)
 from adell_mri.utils.pl_utils import get_devices
 from adell_mri.utils.python_logging import get_logger
 from adell_mri.utils.torch_utils import (
@@ -287,11 +290,7 @@ def main(arguments):
         ]
     )
 
-    args = parser.parse_args(arguments)
-
-    if args.params_from is not None:
-        param_dict = get_params(args.params_from)
-        args = merge_args(args, param_dict, sys.argv[1:])
+    args = parse_args_with_params_from(parser, arguments)
 
     g, rng = get_generator_and_rng(args.seed)
 

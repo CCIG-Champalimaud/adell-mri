@@ -26,7 +26,7 @@ from adell_mri.utils.network_factories import (
     get_generative_network,
 )
 from adell_mri.utils.optimizer_factory import optimizer_eps_from_precision
-from adell_mri.utils.parser import compose, get_params, merge_args
+from adell_mri.utils.parser import compose, parse_args_with_params_from
 from adell_mri.utils.pl_callbacks import (
     EMACallback,
     LogImageFromDiffusionProcess,
@@ -187,11 +187,7 @@ def main(arguments):
         ]
     )
 
-    args = parser.parse_args(arguments)
-
-    if args.params_from is not None:
-        param_dict = get_params(args.params_from)
-        args = merge_args(args, param_dict, sys.argv[1:])
+    args = parse_args_with_params_from(parser, arguments)
 
     g, rng = get_generator_and_rng(args.seed)
 

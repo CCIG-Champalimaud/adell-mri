@@ -1,4 +1,3 @@
-import sys
 from copy import deepcopy
 
 import monai
@@ -21,7 +20,7 @@ from adell_mri.transform_factory.transforms import ClassificationTransforms
 from adell_mri.utils.bootstrap_metrics import bootstrap_metric
 from adell_mri.utils.dataset import Dataset
 from adell_mri.utils.generic_utils import safe_collate
-from adell_mri.utils.parser import get_params, merge_args, parse_ids
+from adell_mri.utils.parser import parse_args_with_params_from, parse_ids
 from adell_mri.utils.pl_utils import get_devices
 from adell_mri.utils.python_logging import get_logger
 from adell_mri.utils.torch_utils import (
@@ -79,11 +78,7 @@ def main(arguments):
         ]
     )
 
-    args = parser.parse_args(arguments)
-
-    if args.params_from is not None:
-        param_dict = get_params(args.params_from)
-        args = merge_args(args, param_dict, sys.argv[1:])
+    args = parse_args_with_params_from(parser, arguments)
 
     _g, rng = get_generator_and_rng(args.seed)
 

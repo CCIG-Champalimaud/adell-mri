@@ -22,7 +22,6 @@ files saved with ``--keep_original``).
 """
 
 import os
-import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -60,7 +59,11 @@ from adell_mri.transform_factory import GenerationTransforms
 from adell_mri.utils.dataset import Dataset
 from adell_mri.utils.generic_utils import safe_collate
 from adell_mri.utils.network_factories import get_generative_network
-from adell_mri.utils.parser import compose, get_params, merge_args, parse_ids
+from adell_mri.utils.parser import (
+    compose,
+    parse_args_with_params_from,
+    parse_ids,
+)
 from adell_mri.utils.python_logging import get_logger
 from adell_mri.utils.torch_utils import (
     get_generator_and_rng,
@@ -1439,11 +1442,7 @@ def main(arguments, feature_extractor: torch.nn.Module | None = None):
         ]
     )
 
-    args = parser.parse_args(arguments)
-
-    if args.params_from is not None:
-        param_dict = get_params(args.params_from)
-        args = merge_args(args, param_dict, sys.argv[1:])
+    args = parse_args_with_params_from(parser, arguments)
 
     _, rng = get_generator_and_rng(args.seed)
 
