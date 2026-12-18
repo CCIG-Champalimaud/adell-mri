@@ -14,7 +14,10 @@ from lightning.pytorch import Trainer
 from lightning.pytorch.callbacks.model_checkpoint import ModelCheckpoint
 from lightning.pytorch.loggers import Logger
 
-from adell_mri.utils.pl_callbacks import ModelCheckpointWithMetadata
+from adell_mri.utils.pl_callbacks import (
+    EMACallback,
+    ModelCheckpointWithMetadata,
+)
 from adell_mri.utils.python_logging import get_logger
 
 logger = get_logger(__name__)
@@ -645,6 +648,117 @@ def get_pl_logger(
 
 
 get_logger = get_pl_logger
+
+
+def get_ema_callback(
+    args: Any,
+    steps_per_epoch: int,
+    accumulate_grad_batches: int = 1,
+    use_ceiling: bool = True,
+    exclude_prefixes: list[str] | None = None,
+) -> EMACallback:
+    """
+    Builds the exponential moving average callback.
+
+    The number of optimizer steps per epoch is computed from
+    ``steps_per_epoch`` and the gradient accumulation factor.
+
+    Args:
+        args (Any): parsed CLI arguments (requires ``ema_decay``,
+            ``ema_start_epoch`` and ``ema_warmup_epochs``).
+        steps_per_epoch (int): number of steps per epoch.
+        accumulate_grad_batches (int, optional): gradient accumulation
+            factor. Defaults to 1.
+        use_ceiling (bool, optional): rounds the optimizer steps per epoch
+            up instead of down. Defaults to True.
+        exclude_prefixes (list[str] | None, optional): parameter name
+            prefixes excluded from the moving average. Defaults to None.
+
+    Returns:
+        EMACallback: the configured callback.
+    """
+    if use_ceiling:
+        steps_per_epoch_optim = max(
+            1, int(np.ceil(steps_per_epoch / accumulate_grad_batches))
+        )
+    else:
+        steps_per_epoch_optim = max(
+            1, steps_per_epoch // accumulate_grad_batches
+        )
+    return EMACallback(
+        decay=args.ema_decay,
+        start_steps=int(args.ema_start_epoch * steps_per_epoch_optim),
+        warmup_steps=int(args.ema_warmup_epochs * steps_per_epoch_optim),
+        use_ema_weights=True,
+        exclude_prefixes=exclude_prefixes,
+    )
+
+
+def build_trainer(
+    args: Any,
+    accelerator: str,
+    devices: Any,
+    strategy: str | None,
+    logger: Logger | None = None,
+    callbacks: list | None = None,
+    enable_checkpointing: bool = False,
+    steps_per_epoch: int | None = None,
+    precision: str | None = None,
+    check_val_every_n_epoch: int | None = None,
+    deterministic: str | None = None,
+    extra_kwargs: dict | None = None,
+) -> Trainer:
+    """
+    Builds a Lightning trainer from the common CLI arguments.
+
+    Args:
+        args (Any): parsed CLI arguments (requires ``max_epochs``,
+            ``gradient_clip_val`` and ``accumulate_grad_batches``).
+        accelerator (str): accelerator ("cpu" or "gpu").
+        devices (Any): devices as returned by :func:`get_devices`.
+        strategy (str | None): parallelization strategy.
+        logger (Logger | None, optional): Lightning logger. Defaults to
+            None.
+        callbacks (list | None, optional): trainer callbacks. Defaults to
+            None.
+        enable_checkpointing (bool, optional): whether checkpointing is
+            enabled. Defaults to False.
+        steps_per_epoch (int | None, optional): number of steps per epoch
+            (``limit_train_batches``). Defaults to None.
+        precision (str | None, optional): floating point precision.
+            Defaults to None (Lightning default).
+        check_val_every_n_epoch (int | None, optional): validation check
+            frequency. Defaults to None (Lightning default).
+        deterministic (str | None, optional): deterministic mode.
+            Defaults to None (Lightning default).
+        extra_kwargs (dict | None, optional): additional trainer keyword
+            arguments. Defaults to None.
+
+    Returns:
+        Trainer: the configured trainer.
+    """
+    kwargs = {
+        "accelerator": accelerator,
+        "devices": devices,
+        "logger": logger,
+        "callbacks": callbacks if callbacks is not None else [],
+        "max_epochs": args.max_epochs,
+        "enable_checkpointing": enable_checkpointing,
+        "gradient_clip_val": args.gradient_clip_val,
+        "strategy": strategy,
+        "accumulate_grad_batches": args.accumulate_grad_batches,
+        "limit_train_batches": steps_per_epoch,
+        "use_distributed_sampler": False,
+    }
+    if precision is not None:
+        kwargs["precision"] = precision
+    if check_val_every_n_epoch is not None:
+        kwargs["check_val_every_n_epoch"] = check_val_every_n_epoch
+    if deterministic is not None:
+        kwargs["deterministic"] = deterministic
+    if extra_kwargs:
+        kwargs.update(extra_kwargs)
+    return Trainer(**kwargs)
 
 
 def resolve_n_devices(

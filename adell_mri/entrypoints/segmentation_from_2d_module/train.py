@@ -32,11 +32,12 @@ from adell_mri.utils.monai_transforms import (
     SlicesToFirst,
 )
 from adell_mri.utils.parser import merge_augment_args
-from adell_mri.utils.pl_callbacks import EMACallback, SpectralNorm
+from adell_mri.utils.pl_callbacks import SpectralNorm
 from adell_mri.utils.pl_utils import (
     get_batch_size_and_steps_per_epoch,
     get_ckpt_callback,
     get_devices,
+    get_ema_callback,
     get_logger,
     log_steps_per_epoch,
     resolve_n_devices,
@@ -483,19 +484,9 @@ def main(arguments):
         )
 
         if args.ema_decay is not None:
-            steps_per_epoch_optim = max(
-                1, int(np.ceil(steps_per_epoch / args.accumulate_grad_batches))
-            )
             callbacks.append(
-                EMACallback(
-                    decay=args.ema_decay,
-                    start_steps=int(
-                        args.ema_start_epoch * steps_per_epoch_optim
-                    ),
-                    warmup_steps=int(
-                        args.ema_warmup_epochs * steps_per_epoch_optim
-                    ),
-                    use_ema_weights=True,
+                get_ema_callback(
+                    args, steps_per_epoch, args.accumulate_grad_batches
                 )
             )
 
