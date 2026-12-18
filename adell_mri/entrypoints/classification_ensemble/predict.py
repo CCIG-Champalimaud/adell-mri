@@ -8,9 +8,9 @@ from tqdm import tqdm
 
 from adell_mri.constants import DEFAULT_SEED
 from adell_mri.entrypoints.assemble_args import Parser
+from adell_mri.entrypoints.classification._utils import configure_loss_fn
 from adell_mri.entrypoints.classification.predict_utils import (
     ClassificationPredictionAccumulator,
-    configure_loss_fn,
     predict_sample,
     resolve_checkpoint_list,
     resolve_postprocessing,

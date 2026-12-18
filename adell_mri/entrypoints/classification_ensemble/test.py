@@ -7,6 +7,7 @@ from lightning.pytorch import Trainer
 
 from adell_mri.constants import DEFAULT_SEED
 from adell_mri.entrypoints.assemble_args import Parser
+from adell_mri.entrypoints.classification._utils import decode_test_metric
 from adell_mri.modules.classification.pl import GenericEnsemblePL
 from adell_mri.modules.config_parsing import (
     parse_config_cat,
@@ -299,19 +300,10 @@ def main(arguments):
                 test_loader,
                 weights_only=False,
             )[0]
-            for k in test_metrics:
-                out = test_metrics[k]
-                try:
-                    value = float(out.detach().numpy())
-                except Exception:
-                    value = float(out)
-                if n_classes > 2:
-                    k = k.split("_")
-                    if k[-1].isdigit():
-                        k, idx = "_".join(k[:-1]), k[-1]
-                    else:
-                        k, idx = "_".join(k), 0
-                else:
-                    idx = 0
-                x = f"{k},{checkpoint},{iteration},{idx},{value}"
-                output_file.write(x + "\n")
+            for k, out in test_metrics.items():
+                for k, idx, value in decode_test_metric(
+                    k, out, n_classes, split_float_outputs=True
+                ):
+                    x = f"{k},{checkpoint},{iteration},{idx},{value}"
+                    output_file.write(x + "\n")
+                    logger.info(x)

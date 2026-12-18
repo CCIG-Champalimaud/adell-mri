@@ -12,6 +12,7 @@ from typing import Any
 import torch
 
 from adell_mri.modules.classification.losses import OrdinalSigmoidalLoss
+from adell_mri.utils.bootstrap_metrics import bootstrap_metric
 from adell_mri.utils.network_factories import (
     freeze_encoder_module,
     get_classification_network,
@@ -20,6 +21,72 @@ from adell_mri.utils.network_factories import (
 )
 from adell_mri.utils.optimizer_factory import optimizer_eps_from_precision
 from adell_mri.utils.pl_utils import coerce_metric_value
+
+
+def decode_test_metric(
+    metric_name: str,
+    out: Any,
+    n_classes: int,
+    split_float_outputs: bool = False,
+) -> list[tuple[str, int, float]]:
+    """
+    Decodes a test metric output into per-class rows.
+
+    Multi-class metrics with a digit-suffixed name (e.g. ``auc_1``) are
+    split into the base metric name and the class index.
+
+    Args:
+        metric_name (str): metric name.
+        out (Any): metric output (tensor or float).
+        n_classes (int): number of classes.
+        split_float_outputs (bool, optional): splits the metric name even
+            when the output is a float. Defaults to False.
+
+    Returns:
+        list[tuple[str, int, float]]: ``(metric_name, class_index, value)``
+            tuples.
+    """
+    value = coerce_metric_value(out)
+    if n_classes > 2 and (not isinstance(out, float) or split_float_outputs):
+        k_split = metric_name.split("_")
+        if k_split[-1].isdigit():
+            return [("_".join(k_split[:-1]), int(k_split[-1]), value)]
+    return [(metric_name, 0, value)]
+
+
+def write_bootstrap_auc_rows(
+    output_file: Any,
+    test_metrics: dict,
+    checkpoint: str,
+    iteration: int,
+    logger: Any,
+    samples: int = 100,
+) -> None:
+    """
+    Writes bootstrapped T-AUC confidence intervals to the metrics CSV.
+
+    Args:
+        output_file (Any): file object open for writing.
+        test_metrics (dict): metrics from a tested network (requires a
+            ``T_AUC`` entry).
+        checkpoint (str): checkpoint label written to the CSV.
+        iteration (int): test iteration index written to the CSV.
+        logger (Any): python logger.
+        samples (int, optional): number of bootstrap samples. Defaults to
+            100.
+    """
+    if "T_AUC" not in test_metrics:
+        return
+    mean, (upper, lower) = bootstrap_metric(test_metrics["T_AUC"], samples, 0.5)
+    for idx, (m, u, low) in enumerate(zip(mean, upper, lower)):
+        for name, value in [
+            ("T_AUC_mean", m),
+            ("T_AUC_lower", u),
+            ("T_AUC_upper", low),
+        ]:
+            x = f"{name},{checkpoint},{iteration},{idx},{value}"
+            output_file.write(x + "\n")
+            logger.info(x)
 
 
 def decode_classification_metric(
