@@ -25,7 +25,10 @@ from adell_mri.utils.network_factories import (
     get_generative_network,
 )
 from adell_mri.utils.parser import compose
-from adell_mri.utils.torch_utils import load_checkpoint_to_model
+from adell_mri.utils.torch_utils import (
+    get_checkpoint_metadata,
+    load_checkpoint_to_model,
+)
 
 
 def image_to_sitk_array(image: torch.Tensor) -> np.ndarray:
@@ -51,28 +54,6 @@ def image_to_sitk_array(image: torch.Tensor) -> np.ndarray:
             f"{list(image.shape)}"
         )
     return image.permute(perm).numpy()
-
-
-def get_checkpoint_metadata(ckpt: dict[str, Any]) -> dict[str, Any]:
-    """
-    Reads the metadata stored by ``ModelCheckpointWithMetadata``.
-
-    Args:
-        ckpt (dict[str, Any]): loaded checkpoint.
-
-    Returns:
-        dict[str, Any]: checkpoint metadata.
-
-    Raises:
-        StopIteration: if the checkpoint contains no metadata callback.
-    """
-    callbacks = ckpt["callbacks"]
-    callback = next(
-        value
-        for key, value in callbacks.items()
-        if "ModelCheckpointWithMetadata" in key
-    )
-    return callback["metadata"]
 
 
 def fetch_specifications(state_dict: dict[str, Any]) -> dict[str, Any]:

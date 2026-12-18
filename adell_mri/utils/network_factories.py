@@ -83,7 +83,10 @@ from adell_mri.modules.semi_supervised_segmentation.pl import (
 from adell_mri.utils.batch_preprocessing import BatchPreprocessing
 from adell_mri.utils.optimizer_factory import OPTIMIZER_EPS_DEFAULT
 from adell_mri.utils.python_logging import get_logger
-from adell_mri.utils.torch_utils import ExponentialMovingAverage
+from adell_mri.utils.torch_utils import (
+    ExponentialMovingAverage,
+    get_checkpoint_metadata,
+)
 
 logger = get_logger(__name__)
 
@@ -1165,23 +1168,7 @@ def get_ssl_checkpoint_metadata(checkpoint: dict[str, Any]) -> dict[str, Any]:
     Raises:
         ValueError: if no metadata is found in the checkpoint.
     """
-    metadata = checkpoint.get("metadata")
-    if metadata is None:
-        callbacks = checkpoint.get("callbacks", {})
-        for key, value in callbacks.items():
-            if (
-                "ModelCheckpointWithMetadata" in key
-                and isinstance(value, dict)
-                and "metadata" in value
-            ):
-                metadata = value["metadata"]
-                break
-    if metadata is None:
-        raise ValueError(
-            "No metadata found in the checkpoint. This checkpoint does not "
-            "contain the information required to rebuild its encoder."
-        )
-    return metadata
+    return get_checkpoint_metadata(checkpoint)
 
 
 def infer_ssl_net_type(state_dict: dict[str, Any]) -> str:
