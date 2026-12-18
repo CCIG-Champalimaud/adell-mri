@@ -4,7 +4,6 @@ import sys
 import monai
 import numpy as np
 import torch
-from lightning.pytorch import Trainer
 from lightning.pytorch.callbacks import RichProgressBar
 
 from adell_mri.constants import PREFETCH_FACTOR
@@ -32,6 +31,7 @@ from adell_mri.utils.pl_callbacks import (
     SpectralNorm,
 )
 from adell_mri.utils.pl_utils import (
+    build_trainer,
     get_batch_size_and_steps_per_epoch,
     get_ckpt_callback,
     get_devices,
@@ -492,22 +492,21 @@ def main(arguments):
 
     precision = args.precision
 
-    trainer = Trainer(
-        accelerator=accelerator,
-        devices=devices,
+    trainer = build_trainer(
+        args,
+        accelerator,
+        devices,
+        strategy,
         logger=pl_logger,
         callbacks=callbacks,
-        strategy=strategy,
-        max_epochs=args.max_epochs,
-        sync_batchnorm=True if strategy is not None else False,
         enable_checkpointing=ckpt,
+        steps_per_epoch=steps_per_epoch,
         precision=precision,
         check_val_every_n_epoch=args.check_val_every_n_epoch,
-        accumulate_grad_batches=args.accumulate_grad_batches,
-        gradient_clip_val=args.gradient_clip_val,
-        limit_train_batches=steps_per_epoch,
-        limit_val_batches=len(val_loader) // n_devices,
-        use_distributed_sampler=False,
+        extra_kwargs={
+            "sync_batchnorm": strategy is not None,
+            "limit_val_batches": len(val_loader) // n_devices,
+        },
     )
 
     torch.cuda.empty_cache()

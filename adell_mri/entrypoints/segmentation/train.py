@@ -3,7 +3,6 @@ import warnings
 import monai
 import numpy as np
 import torch
-from lightning.pytorch import Trainer
 from lightning.pytorch.callbacks import EarlyStopping, RichProgressBar
 from lightning.pytorch.utilities.combined_loader import CombinedLoader
 from sklearn.model_selection import train_test_split
@@ -39,6 +38,7 @@ from adell_mri.utils.optimizer_factory import optimizer_eps_from_precision
 from adell_mri.utils.parser import merge_augment_args
 from adell_mri.utils.pl_callbacks import SpectralNorm
 from adell_mri.utils.pl_utils import (
+    build_trainer,
     get_batch_size_and_steps_per_epoch,
     get_ckpt_callback,
     get_devices,
@@ -756,25 +756,24 @@ def main(arguments):
                 "network_config": network_config,
             }
 
-        trainer = Trainer(
-            accelerator=dev,
-            devices=devices,
+        # some weird bug does not correctly infer the number of train/val
+        # batches so below we do it explicitly
+        trainer = build_trainer(
+            args,
+            dev,
+            devices,
+            strategy,
             logger=pl_logger,
             callbacks=callbacks,
-            strategy=strategy,
-            max_epochs=args.max_epochs,
             enable_checkpointing=ckpt,
-            accumulate_grad_batches=args.accumulate_grad_batches,
-            check_val_every_n_epoch=args.check_val_every_n_epoch,
-            log_every_n_steps=10,
+            steps_per_epoch=steps_per_epoch,
             precision=args.precision,
-            gradient_clip_val=args.gradient_clip_val,
-            detect_anomaly=False,
-            # some weird bug does not correctly infer the number of train/val
-            # batches so below we do it explicitly
-            limit_train_batches=steps_per_epoch,
-            limit_val_batches=len(iter(train_val_loader)) // n_devices,
-            use_distributed_sampler=False,
+            check_val_every_n_epoch=args.check_val_every_n_epoch,
+            extra_kwargs={
+                "log_every_n_steps": 10,
+                "detect_anomaly": False,
+                "limit_val_batches": len(iter(train_val_loader)) // n_devices,
+            },
         )
 
         trainer.fit(unet, train_loader, train_val_loader, ckpt_path=ckpt_path)

@@ -3,7 +3,6 @@ from copy import deepcopy
 import monai
 import numpy as np
 import torch
-from lightning.pytorch import Trainer
 from lightning.pytorch.callbacks import (
     EarlyStopping,
     RichProgressBar,
@@ -35,6 +34,7 @@ from adell_mri.utils.parser import (
 )
 from adell_mri.utils.pl_callbacks import SpectralNorm
 from adell_mri.utils.pl_utils import (
+    build_trainer,
     delete_checkpoints,
     get_batch_size_and_steps_per_epoch,
     get_ckpt_callback,
@@ -564,20 +564,17 @@ def main(arguments):
             neg = len(classes) - pos
             set_classification_layer_bias(pos, neg, network)
 
-        trainer = Trainer(
-            accelerator=accelerator,
-            devices=devices,
+        trainer = build_trainer(
+            args,
+            accelerator,
+            devices,
+            strategy,
             logger=pl_logger,
             callbacks=callbacks,
-            precision=args.precision,
-            max_epochs=args.max_epochs,
             enable_checkpointing=ckpt,
-            gradient_clip_val=args.gradient_clip_val,
-            strategy=strategy,
-            accumulate_grad_batches=args.accumulate_grad_batches,
+            steps_per_epoch=steps_per_epoch,
+            precision=args.precision,
             check_val_every_n_epoch=1,
-            limit_train_batches=steps_per_epoch,
-            use_distributed_sampler=False,
         )
 
         trainer.fit(

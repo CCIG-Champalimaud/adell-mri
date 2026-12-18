@@ -3,7 +3,6 @@ import sys
 import monai
 import numpy as np
 import torch
-from lightning.pytorch import Trainer
 from lightning.pytorch.callbacks import RichProgressBar
 from sklearn.model_selection import GroupShuffleSplit, train_test_split
 
@@ -42,6 +41,7 @@ from adell_mri.utils.pl_callbacks import (
     SpectralNorm,
 )
 from adell_mri.utils.pl_utils import (
+    build_trainer,
     get_batch_size_and_steps_per_epoch,
     get_ckpt_callback,
     get_devices,
@@ -707,21 +707,18 @@ def main(arguments):
         len(train_dataset),
     )
 
-    trainer = Trainer(
-        accelerator=accelerator,
-        devices=devices,
+    trainer = build_trainer(
+        args,
+        accelerator,
+        devices,
+        strategy,
         logger=pl_logger,
         callbacks=callbacks,
-        max_epochs=args.max_epochs,
         enable_checkpointing=ckpt,
-        gradient_clip_val=args.gradient_clip_val,
-        strategy=strategy,
-        accumulate_grad_batches=args.accumulate_grad_batches,
-        check_val_every_n_epoch=args.check_val_every_n_epoch,
+        steps_per_epoch=steps_per_epoch,
         precision=args.precision,
+        check_val_every_n_epoch=args.check_val_every_n_epoch,
         deterministic="warn",
-        limit_train_batches=steps_per_epoch,
-        use_distributed_sampler=False,
     )
 
     trainer.fit(network, train_loader, val_loader, ckpt_path=ckpt_path)
