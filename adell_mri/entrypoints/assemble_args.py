@@ -897,6 +897,7 @@ argument_factory = {
         type=str,
         nargs="+",
         default=["fid", "spatial_fid", "cmmd", "kid"],
+        choices=["fid", "spatial_fid", "cmmd", "kid"],
         help="Distribution metrics computed on the feature extractor "
         "embeddings (computed per channel).",
     ),
@@ -904,6 +905,7 @@ argument_factory = {
         type=str,
         nargs="+",
         default=["lpips", "ssim", "ms_ssim", "psnr", "mse"],
+        choices=["lpips", "ssim", "ms_ssim", "psnr", "mse"],
         help="Reconstruction metrics computed on paired images (computed "
         "per channel).",
     ),
@@ -975,6 +977,5 @@ class Parser(ArgumentParser):
             else:
                 real_key = key
             add_arg_kwargs = deepcopy(argument_factory[real_key])
-            for k in new_kwargs:
-                add_arg_kwargs[k] = new_kwargs[k]
+            add_arg_kwargs.update(new_kwargs)
             self.add_argument(f"--{key}", dest=key, **add_arg_kwargs)
