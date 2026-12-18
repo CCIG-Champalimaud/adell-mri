@@ -56,6 +56,7 @@ from adell_mri.modules.generative_metrics import (
     compute_kid,
     compute_memorization_metrics,
     compute_spatial_fid,
+    write_metrics_rows,
 )
 from adell_mri.transform_factory import GenerationTransforms
 from adell_mri.utils.dataset import Dataset
@@ -270,33 +271,6 @@ def make_accumulators(
         FeatureAccumulator(store_maps=store_maps),
         FeatureAccumulator(store_maps=store_maps),
     )
-
-
-def write_metrics_rows(
-    output_file: Any, results: dict[str, Any], prefix: str = ""
-) -> None:
-    """
-    Writes metric rows to the metrics CSV file.
-
-    Every metric is written once per channel (``{name}_ch{c}``) and once
-    as an average over channels (``{name}_mean``).
-
-    Args:
-        output_file (Any): file object open for writing.
-        results (dict[str, Any]): mapping from metric name to a list of
-            per-channel values (or a scalar).
-        prefix (str, optional): prefix for the metric names. Defaults to
-            "".
-    """
-    for name, values in results.items():
-        if isinstance(values, (int, float)):
-            output_file.write(f"{prefix}{name},{values}\n")
-            continue
-        for channel, value in enumerate(values):
-            output_file.write(f"{prefix}{name}_ch{channel},{value}\n")
-        finite_values = [v for v in values if v is not None]
-        if len(finite_values) > 0:
-            output_file.write(f"{prefix}{name}_mean,{np.mean(finite_values)}\n")
 
 
 def main(arguments, feature_extractor: torch.nn.Module | None = None):

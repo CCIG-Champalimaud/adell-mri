@@ -13,6 +13,7 @@ from lightning.pytorch.callbacks import RichProgressBar
 
 from adell_mri.constants import PREFETCH_FACTOR
 from adell_mri.modules.gan.pl.ae import AutoEncoderPL, VariationalAutoEncoderPL
+from adell_mri.modules.generative_metrics import write_metrics_rows
 from adell_mri.utils.generic_utils import safe_collate
 from adell_mri.utils.pl_callbacks import SetSamplerEpoch
 from adell_mri.utils.pl_utils import (
@@ -506,10 +507,7 @@ def ensure_autoencoder(
             parsed_config, last_checkpoint, device, logger
         )
         test_metrics = trainer.test(autoencoder, test_loader)[0]
-        for key, value in test_metrics.items():
-            if isinstance(value, torch.Tensor):
-                value = value.detach().cpu().item()
-            output_file.write(f"ae_{key},{value}\n")
+        write_metrics_rows(output_file, test_metrics, prefix="ae_")
     autoencoder = autoencoder.to(device)
     autoencoder.eval()
     return autoencoder, last_checkpoint, True

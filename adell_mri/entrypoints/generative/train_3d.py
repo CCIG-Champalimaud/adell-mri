@@ -18,6 +18,7 @@ from adell_mri.entrypoints.generative.autoencoder import (
 )
 from adell_mri.modules.config_parsing import parse_config_ae, parse_config_gan
 from adell_mri.modules.diffusion.recipes import DDPM_RECIPE, LDM_RECIPE
+from adell_mri.modules.generative_metrics import write_metrics_rows
 from adell_mri.transform_factory import GenerationTransforms, get_augmentations
 from adell_mri.utils.dataset import Dataset
 from adell_mri.utils.dataset_filters import ensure_non_empty
@@ -733,7 +734,4 @@ def main(arguments):
             if path:
                 load_checkpoint_to_model(network, path, [], prefer_ema=True)
         test_metrics = trainer.test(network, test_loader)[0]
-        for key, value in test_metrics.items():
-            if isinstance(value, torch.Tensor):
-                value = value.detach().cpu().item()
-            output_file.write(f"{ckpt_key}_{key},{value}\n")
+        write_metrics_rows(output_file, test_metrics, prefix=f"{ckpt_key}_")
