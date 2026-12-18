@@ -31,6 +31,7 @@ from adell_mri.utils.parser import (
 from adell_mri.utils.pl_utils import get_devices
 from adell_mri.utils.python_logging import get_logger
 from adell_mri.utils.torch_utils import (
+    ensure_gpu_visibility,
     get_generator_and_rng,
     load_checkpoint_to_model,
 )
@@ -166,7 +167,7 @@ def build_gan_from_specs(
     )
     load_checkpoint_to_model(network, ckpt, [], prefer_ema=True)
     logger.info("Loaded GAN checkpoint")
-    torch.ones([1]).to("cuda" if "cuda" in args.dev else "cpu")
+    ensure_gpu_visibility(args.dev)
     if "cuda" in args.dev:
         network = network.to(args.dev)
     return network.eval()
@@ -386,8 +387,7 @@ def main(arguments):
 
         load_checkpoint_to_model(network, ckpt, [], prefer_ema=True)
 
-    # PL needs a little hint to detect GPUs.
-    torch.ones([1]).to("cuda" if "cuda" in args.dev else "cpu")
+    ensure_gpu_visibility(args.dev)
 
     if "cuda" in args.dev:
         network = network.to(args.dev)

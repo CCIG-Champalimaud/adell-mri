@@ -44,6 +44,7 @@ from adell_mri.utils.pl_utils import (
 from adell_mri.utils.python_logging import get_logger as get_python_logger
 from adell_mri.utils.samplers import get_train_sampler
 from adell_mri.utils.torch_utils import (
+    ensure_gpu_visibility,
     get_generator_and_rng,
     set_classification_layer_bias,
 )
@@ -372,7 +373,7 @@ def main(arguments):
             )
 
         # PL needs a little hint to detect GPUs.
-        torch.ones([1]).to("cuda" if "cuda" in args.dev else "cpu")
+        ensure_gpu_visibility(args.dev)
 
         # get class weights if necessary
         class_weights = None

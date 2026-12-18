@@ -21,7 +21,10 @@ from adell_mri.utils.network_factories import get_classification_network
 from adell_mri.utils.parser import parse_args_with_params_from, parse_ids
 from adell_mri.utils.pl_utils import get_devices
 from adell_mri.utils.python_logging import get_logger
-from adell_mri.utils.torch_utils import load_checkpoint_to_model
+from adell_mri.utils.torch_utils import (
+    ensure_gpu_visibility,
+    load_checkpoint_to_model,
+)
 
 
 def main(arguments):
@@ -207,7 +210,7 @@ def main(arguments):
         )
 
         # PL sometimes needs a little hint to detect GPUs.
-        torch.ones([1]).to("cuda" if "cuda" in args.dev else "cpu")
+        ensure_gpu_visibility(args.dev)
 
         if n_classes == 2:
             ensemble_config["loss_fn"] = torch.nn.BCEWithLogitsLoss()

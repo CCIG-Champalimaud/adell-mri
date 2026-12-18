@@ -45,6 +45,7 @@ from adell_mri.utils.python_logging import get_logger as get_python_logger
 from adell_mri.utils.samplers import get_train_sampler
 from adell_mri.utils.torch_utils import (
     conditional_parameter_freezing,
+    ensure_gpu_visibility,
     get_generator_and_rng,
     load_checkpoint_to_model,
 )
@@ -501,8 +502,7 @@ def main(arguments):
 
     logger.info("Number of cases: %s", len(train_list))
 
-    # PL needs a little hint to detect GPUs.
-    torch.ones([1]).to("cuda" if "cuda" in args.dev else "cpu")
+    ensure_gpu_visibility(args.dev)
 
     spatial_dims = (
         gen_config["spatial_dims"]

@@ -66,6 +66,7 @@ from adell_mri.utils.parser import (
 )
 from adell_mri.utils.python_logging import get_logger
 from adell_mri.utils.torch_utils import (
+    ensure_gpu_visibility,
     get_generator_and_rng,
     load_checkpoint_to_model,
 )
@@ -440,7 +441,7 @@ def build_generation_network(
         ),
     )
     load_checkpoint_to_model(network, ckpt, [], prefer_ema=True)
-    torch.ones([1]).to("cuda" if "cuda" in args.dev else "cpu")
+    ensure_gpu_visibility(args.dev)
     if "cuda" in args.dev:
         network = network.to(args.dev)
     if model_type == "ldm":
@@ -471,7 +472,7 @@ def build_autoencoder_from_checkpoint(
     network = build_autoencoder(specs["network_config"])
     load_checkpoint_to_model(network, ckpt, [], prefer_ema=True)
     logger.info("Loaded autoencoder checkpoint")
-    torch.ones([1]).to("cuda" if "cuda" in args.dev else "cpu")
+    ensure_gpu_visibility(args.dev)
     if "cuda" in args.dev:
         network = network.to(args.dev)
     return network.eval()

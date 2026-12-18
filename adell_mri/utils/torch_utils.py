@@ -170,6 +170,18 @@ def force_cudnn_initialization():
     )
 
 
+def ensure_gpu_visibility(device: str | torch.device) -> None:
+    """
+    Hints Lightning/PyTorch that GPUs are visible (PL needs a little hint
+    to detect GPUs).
+
+    Args:
+        device (str | torch.device): device string, e.g. ``cuda:0,1`` or
+            ``cpu``.
+    """
+    torch.ones([1]).to("cuda" if "cuda" in str(device) else "cpu")
+
+
 def meta_tensors_to_tensors(batch: dict) -> dict:
     """
     Converts any MetaTensor instances in a batch to regular PyTorch tensors.

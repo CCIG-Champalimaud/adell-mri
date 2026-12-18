@@ -33,6 +33,7 @@ from adell_mri.utils.dataset import Dataset
 from adell_mri.utils.parser import parse_args_with_params_from, parse_ids
 from adell_mri.utils.python_logging import get_logger
 from adell_mri.utils.torch_utils import (
+    ensure_gpu_visibility,
     get_generator_and_rng,
     load_checkpoint_to_model,
 )
@@ -447,7 +448,7 @@ def main(arguments):
     output_dir.mkdir(exist_ok=True, parents=True)
 
     # PL sometimes needs a little hint to detect GPUs.
-    torch.ones([1]).to("cuda" if "cuda" in args.dev else "cpu")
+    ensure_gpu_visibility(args.dev)
 
     global_output = []
 
