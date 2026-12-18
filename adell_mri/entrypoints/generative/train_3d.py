@@ -19,6 +19,7 @@ from adell_mri.modules.config_parsing import parse_config_ae, parse_config_gan
 from adell_mri.modules.diffusion.recipes import DDPM_RECIPE, LDM_RECIPE
 from adell_mri.transform_factory import GenerationTransforms, get_augmentations
 from adell_mri.utils.dataset import Dataset
+from adell_mri.utils.dataset_filters import ensure_non_empty
 from adell_mri.utils.generic_utils import collate_last_slice, safe_collate
 from adell_mri.utils.monai_transforms import RandomSlices
 from adell_mri.utils.network_factories import (
@@ -236,12 +237,7 @@ def main(arguments):
     if args.cat_condition_keys:
         data_dict.apply(str, to_keys=args.cat_condition_keys)
 
-    if len(data_dict) == 0:
-        raise Exception(
-            f"No data available for training \
-                (dataset={args.dataset_json}; keys={args.image_keys})"
-        )
-
+    ensure_non_empty(data_dict, "training", args.dataset_json, args.image_keys)
     keys = args.image_keys
     all_image_keys = (
         [

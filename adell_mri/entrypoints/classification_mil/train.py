@@ -24,6 +24,7 @@ from adell_mri.transform_factory import (
 )
 from adell_mri.utils.batch_preprocessing import BatchPreprocessing
 from adell_mri.utils.dataset import Dataset
+from adell_mri.utils.dataset_filters import ensure_non_empty
 from adell_mri.utils.generic_utils import safe_collate
 from adell_mri.utils.logging import CSVLogger
 from adell_mri.utils.monai_transforms import (
@@ -168,12 +169,13 @@ def main(arguments):
     else:
         n_classes = 2
 
-    if len(data_dict) == 0:
-        raise Exception(
-            f"No data available for training \
-                (dataset={args.dataset_json}; keys={args.image_keys}; labels={args.label_keys})"
-        )
-
+    ensure_non_empty(
+        data_dict,
+        "training",
+        args.dataset_json,
+        args.image_keys,
+        labels=args.label_keys,
+    )
     keys = args.image_keys
     t2_keys = args.t2_keys if args.t2_keys is not None else []
     adc_keys = []

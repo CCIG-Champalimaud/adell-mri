@@ -22,6 +22,7 @@ from adell_mri.entrypoints.classification.predict_utils import (
 from adell_mri.modules.config_parsing import parse_config_cat, parse_config_unet
 from adell_mri.transform_factory.transforms import ClassificationTransforms
 from adell_mri.utils.dataset import Dataset
+from adell_mri.utils.dataset_filters import ensure_non_empty
 from adell_mri.utils.parser import parse_args_with_params_from, parse_ids
 from adell_mri.utils.prediction_utils import get_ensemble_prediction
 from adell_mri.utils.python_logging import get_logger
@@ -119,12 +120,9 @@ def main(arguments):
     )
     data_dict.subsample_dataset(subsample_size=args.subsample_size)
 
-    if len(data_dict) == 0:
-        raise Exception(
-            "No data available for prediction "
-            f"(dataset={args.dataset_json}; keys={args.image_keys})"
-        )
-
+    ensure_non_empty(
+        data_dict, "prediction", args.dataset_json, args.image_keys
+    )
     keys = args.image_keys
     adc_keys = args.adc_keys if args.adc_keys is not None else []
     adc_keys = [k for k in adc_keys if k in keys]

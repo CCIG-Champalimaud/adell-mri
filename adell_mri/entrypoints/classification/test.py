@@ -18,6 +18,7 @@ from adell_mri.modules.config_parsing import parse_config_cat, parse_config_unet
 from adell_mri.transform_factory.transforms import ClassificationTransforms
 from adell_mri.utils.bootstrap_metrics import bootstrap_metric
 from adell_mri.utils.dataset import Dataset
+from adell_mri.utils.dataset_filters import ensure_non_empty
 from adell_mri.utils.generic_utils import safe_collate
 from adell_mri.utils.parser import parse_args_with_params_from, parse_ids
 from adell_mri.utils.pl_utils import get_devices
@@ -122,12 +123,13 @@ def main(arguments):
         args, data_dict
     )
 
-    if len(data_dict) == 0:
-        raise Exception(
-            "No data available for testing "
-            f"(dataset={args.dataset_json}; keys={args.image_keys}; labels={args.label_keys})"
-        )
-
+    ensure_non_empty(
+        data_dict,
+        "testing",
+        args.dataset_json,
+        args.image_keys,
+        labels=args.label_keys,
+    )
     keys = args.image_keys
     adc_keys = args.adc_keys if args.adc_keys is not None else []
     mask_key = args.mask_key

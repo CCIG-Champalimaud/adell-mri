@@ -14,6 +14,7 @@ from adell_mri.modules.classification.pl import (
 from adell_mri.modules.config_parsing import parse_config_2d_classifier_3d
 from adell_mri.transform_factory.transforms import ClassificationTransforms
 from adell_mri.utils.dataset import Dataset
+from adell_mri.utils.dataset_filters import ensure_non_empty
 from adell_mri.utils.generic_utils import safe_collate
 from adell_mri.utils.monai_transforms import (
     EinopsRearranged,
@@ -127,11 +128,13 @@ def main(arguments):
     else:
         n_classes = 2
 
-    if len(data_dict) == 0:
-        raise Exception(
-            f"No data available for training (dataset={args.dataset_json}; keys={args.image_keys}; labels={args.label_keys})"
-        )
-
+    ensure_non_empty(
+        data_dict,
+        "training",
+        args.dataset_json,
+        args.image_keys,
+        labels=args.label_keys,
+    )
     keys = args.image_keys
     adc_keys = args.adc_keys if args.adc_keys is not None else []
     adc_keys = [k for k in adc_keys if k in keys]

@@ -17,6 +17,7 @@ from adell_mri.modules.config_parsing import parse_config_gan
 from adell_mri.modules.diffusion.recipes import get_recipe
 from adell_mri.transform_factory import GenerationTransforms
 from adell_mri.utils.dataset import Dataset
+from adell_mri.utils.dataset_filters import ensure_non_empty
 from adell_mri.utils.generic_utils import safe_collate
 from adell_mri.utils.logging import get_progress
 from adell_mri.utils.network_factories import (
@@ -438,12 +439,9 @@ def main(arguments):
         if args.subsample_size is not None:
             data_dict.subsample_dataset(args.subsample_size)
 
-        if len(data_dict) == 0:
-            raise Exception(
-                f"No data available for prediction \
-                    (dataset={args.dataset_json}; keys={args.image_keys})"
-            )
-
+        ensure_non_empty(
+            data_dict, "prediction", args.dataset_json, args.image_keys
+        )
         pred_list = data_dict.to_datalist(args.prediction_ids)
 
         logger.info("Prediction set size=%s", len(pred_list))

@@ -57,6 +57,7 @@ from adell_mri.modules.generative_metrics import (
 )
 from adell_mri.transform_factory import GenerationTransforms
 from adell_mri.utils.dataset import Dataset
+from adell_mri.utils.dataset_filters import ensure_non_empty
 from adell_mri.utils.generic_utils import safe_collate
 from adell_mri.utils.network_factories import get_generative_network
 from adell_mri.utils.parser import (
@@ -270,11 +271,7 @@ def setup_real_data(
         data_dict.apply(str, args.cat_condition_keys)
     if args.subsample_size is not None:
         data_dict.subsample_dataset(args.subsample_size)
-    if len(data_dict) == 0:
-        raise Exception(
-            f"No data available for testing (dataset={args.dataset_json}; "
-            f"keys={args.image_keys})"
-        )
+    ensure_non_empty(data_dict, "testing", args.dataset_json, args.image_keys)
     datalist = data_dict.to_datalist(args.test_ids)
     logger.info("Evaluation set size=%s", len(datalist))
     return build_loader(args, datalist, transform_arguments, rng, logger)
