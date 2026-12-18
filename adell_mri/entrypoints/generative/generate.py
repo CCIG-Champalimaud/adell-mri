@@ -2,7 +2,6 @@ import os
 from pathlib import Path
 
 import monai
-import SimpleITK as sitk
 import torch
 
 from adell_mri.entrypoints.assemble_args import Parser
@@ -12,8 +11,9 @@ from adell_mri.entrypoints.generative._model_loading import (
     fetch_specifications,
     generate_diffusion_samples,
     generate_gan_samples,
-    image_to_sitk_array,
+    generate_unconditional_samples,
     resolve_inference_dtype,
+    save_sitk_image,
 )
 from adell_mri.transform_factory import GenerationTransforms
 from adell_mri.utils.dataset import Dataset
@@ -227,19 +227,18 @@ def main(arguments):
             for image, output_path, output in zip(
                 images, output_paths, outputs
             ):
-                output = sitk.GetImageFromArray(image_to_sitk_array(output))
-                if spacing is not None:
-                    output.SetSpacing(spacing)
-                output.SetMetaData("checkpoint", args.checkpoint[0])
-                sitk.WriteImage(output, output_path, useCompression=True)
+                save_sitk_image(
+                    output,
+                    output_path,
+                    spacing=spacing,
+                    metadata={"checkpoint": args.checkpoint[0]},
+                )
                 if args.keep_original:
-                    image = sitk.GetImageFromArray(
-                        image_to_sitk_array(image.detach().cpu())
+                    save_sitk_image(
+                        image.detach().cpu(),
+                        output_path.replace("_gen.mha", "_orig.mha"),
+                        spacing=spacing,
                     )
-                    if spacing is not None:
-                        image.SetSpacing(spacing)
-                    image_path = output_path.replace("_gen.mha", "_orig.mha")
-                    sitk.WriteImage(image, image_path, useCompression=True)
 
     elif args.n_samples_gen is not None:
         image_shape = (
@@ -251,47 +250,20 @@ def main(arguments):
             ]
         )
         size = resolve_generation_size(model_type, latent_shape, image_shape)
-        Path(args.output_path).mkdir(exist_ok=True, parents=True)
-        logger.info("Generating %s samples", args.n_samples_gen)
-        cat_values = None
-        if args.cat_condition_keys is not None:
-            cat_values = [cat_condition[k] for k in args.cat_condition_keys]
-        num_values = None
-        if args.num_condition_keys is not None:
-            num_values = [num_condition[k] for k in args.num_condition_keys]
-            num_values = torch.as_tensor(
-                [num_values], device=args.dev, dtype=inference_dtype
-            )
-        concat_condition = None
-        if model_type != "gan":
-            n_cond_channels = network.in_channels - network.out_channels
-            if n_cond_channels > 0:
-                concat_condition = torch.zeros(
-                    [1, n_cond_channels, *size],
-                    device=args.dev,
-                    dtype=inference_dtype,
-                )
-        for i in progress.track(
-            range(args.n_samples_gen), description="Generating images"
-        ):
-            if model_type == "gan":
-                output, _, _ = network.generate(size=[1, 1] + list(size))
-            else:
-                output = network.generate_image(
-                    size=size,
-                    n=1,
-                    skip_steps=0,
-                    cat_condition=cat_values,
-                    num_condition=num_values,
-                    concat_condition=concat_condition,
-                )
-            output = image_to_sitk_array(output.detach().cpu()[0])
-            output = sitk.GetImageFromArray(output)
-            if spacing is not None:
-                output.SetSpacing(spacing)
-            output.SetMetaData("checkpoint", args.checkpoint[0])
-            output_path = os.path.join(args.output_path, f"{i}.mha")
-            sitk.WriteImage(output, output_path, useCompression=True)
+        generate_unconditional_samples(
+            network,
+            size,
+            model_type,
+            args,
+            inference_dtype,
+            logger,
+            cat_condition,
+            num_condition,
+            save_path=args.output_path,
+            spacing=spacing,
+            metadata={"checkpoint": args.checkpoint[0]},
+            use_progress=True,
+        )
 
     else:
         raise Exception(

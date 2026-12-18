@@ -41,12 +41,10 @@ from adell_mri.entrypoints.generative._model_loading import (
     generate_unconditional_samples,
     get_checkpoint_metadata,
     resolve_inference_dtype,
+    save_sitk_image,
 )
 from adell_mri.entrypoints.generative.autoencoder import build_autoencoder
-from adell_mri.entrypoints.generative.generate import (
-    image_to_sitk_array,
-    resolve_generation_size,
-)
+from adell_mri.entrypoints.generative.generate import resolve_generation_size
 from adell_mri.modules.generative_metrics import (
     FeatureAccumulator,
     MedicalFeatureExtractor,
@@ -582,23 +580,14 @@ def main(arguments, feature_extractor: torch.nn.Module | None = None):
                 outputs.gen_features.add(generated, feature_extractor)
             if args.output_path is not None and args.checkpoint is not None:
                 Path(args.output_path).mkdir(exist_ok=True, parents=True)
+                spacing = specs["spacing"] if specs is not None else None
                 for image, key in zip(generated, data["key"]):
                     output_image_path = os.path.join(
                         args.output_path, f"{key}_gen.mha"
                     )
                     if os.path.exists(output_image_path) and not args.overwrite:
                         continue
-                    sitk_image = sitk.GetImageFromArray(
-                        image_to_sitk_array(image)
-                    )
-                    spacing = specs["spacing"] if specs is not None else None
-                    if spacing is not None:
-                        sitk_image.SetSpacing(spacing)
-                    sitk.WriteImage(
-                        sitk_image,
-                        output_image_path,
-                        useCompression=True,
-                    )
+                    save_sitk_image(image, output_image_path, spacing=spacing)
             if compute_reconstruction:
                 if outputs.reconstruction_metrics is None:
                     outputs.reconstruction_metrics = ReconstructionMetrics(

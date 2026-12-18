@@ -19,6 +19,7 @@ from adell_mri.entrypoints.generative.autoencoder import (
 from adell_mri.modules.config_parsing import parse_config_gan
 from adell_mri.modules.diffusion.recipes import get_recipe
 from adell_mri.utils.generic_utils import return_first_not_none
+from adell_mri.utils.logging import get_progress
 from adell_mri.utils.network_factories import (
     get_gan_network,
     get_generative_network,
@@ -451,6 +452,33 @@ def generate_gan_samples(
     return image
 
 
+def save_sitk_image(
+    image: torch.Tensor,
+    output_path: str,
+    spacing: list[float] | None = None,
+    metadata: dict[str, str] | None = None,
+) -> None:
+    """
+    Saves a channel-first image tensor as a compressed ``.mha`` file.
+
+    Args:
+        image (torch.Tensor): channel-first image tensor with shape
+            ``[C, H, W]`` (2D) or ``[C, H, W, D]`` (3D).
+        output_path (str): output file path.
+        spacing (list[float] | None, optional): image spacing. Defaults
+            to None.
+        metadata (dict[str, str] | None, optional): string metadata
+            entries set on the image. Defaults to None.
+    """
+    sitk_image = sitk.GetImageFromArray(image_to_sitk_array(image))
+    if spacing is not None:
+        sitk_image.SetSpacing(spacing)
+    if metadata is not None:
+        for k, v in metadata.items():
+            sitk_image.SetMetaData(k, v)
+    sitk.WriteImage(sitk_image, output_path, useCompression=True)
+
+
 def generate_unconditional_samples(
     network: torch.nn.Module,
     size: list[int],
@@ -463,6 +491,9 @@ def generate_unconditional_samples(
     gen_accumulator: Any | None = None,
     feature_extractor: torch.nn.Module | None = None,
     save_path: str | None = None,
+    spacing: list[float] | None = None,
+    metadata: dict[str, str] | None = None,
+    use_progress: bool = False,
 ) -> int:
     """
     Generates unconditional samples and accumulates their features.
@@ -484,6 +515,12 @@ def generate_unconditional_samples(
             extractor. Defaults to None.
         save_path (str | None, optional): directory where samples are
             saved as ``{i}.mha`` files. Defaults to None (no saving).
+        spacing (list[float] | None, optional): image spacing set on the
+            saved files. Defaults to None.
+        metadata (dict[str, str] | None, optional): string metadata
+            entries set on the saved files. Defaults to None.
+        use_progress (bool, optional): shows a progress bar while
+            generating. Defaults to False.
 
     Returns:
         int: number of generated samples.
@@ -507,8 +544,16 @@ def generate_unconditional_samples(
                 device=args.dev,
                 dtype=inference_dtype,
             )
+    sample_range = range(args.n_samples_gen)
+    progress = None
+    if use_progress:
+        progress = get_progress(transient=True)
+        progress.start()
+        sample_range = progress.track(
+            range(args.n_samples_gen), description="Generating images"
+        )
     count = 0
-    for i in range(args.n_samples_gen):
+    for i in sample_range:
         if model_type == "gan":
             # GANPL.generate replaces the channel dimension of the size
             # with the generator input channels and samples noise
@@ -528,12 +573,14 @@ def generate_unconditional_samples(
             gen_accumulator.add(output, feature_extractor)
         if save_path is not None:
             Path(save_path).mkdir(exist_ok=True, parents=True)
-            sitk_image = sitk.GetImageFromArray(image_to_sitk_array(output[0]))
-            sitk.WriteImage(
-                sitk_image,
+            save_sitk_image(
+                output[0],
                 os.path.join(save_path, f"{i}.mha"),
-                useCompression=True,
+                spacing=spacing,
+                metadata=metadata,
             )
+    if progress is not None:
+        progress.stop()
     return count
 
 
