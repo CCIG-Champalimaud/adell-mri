@@ -28,6 +28,7 @@ from adell_mri.utils.pl_utils import (
     get_devices,
     get_logger,
     log_steps_per_epoch,
+    resolve_n_devices,
 )
 from adell_mri.utils.python_logging import get_logger as get_python_logger
 from adell_mri.utils.samplers import get_train_sampler
@@ -200,7 +201,7 @@ def main(arguments):
         num_workers=args.n_workers,
     )
 
-    n_devices = len(devices) if isinstance(devices, list) else 1
+    n_devices = resolve_n_devices(devices)
     agb = args.accumulate_grad_batches
     bs, _, steps_per_epoch = get_batch_size_and_steps_per_epoch(
         network_config_correct["batch_size"],

@@ -19,7 +19,7 @@ from adell_mri.utils.dataset import Dataset
 from adell_mri.utils.generic_utils import safe_collate
 from adell_mri.utils.network_factories import get_classification_network
 from adell_mri.utils.parser import parse_args_with_params_from, parse_ids
-from adell_mri.utils.pl_utils import get_devices
+from adell_mri.utils.pl_utils import get_devices, resolve_n_devices
 from adell_mri.utils.python_logging import get_logger
 from adell_mri.utils.torch_utils import (
     ensure_gpu_visibility,
@@ -72,8 +72,7 @@ def main(arguments):
     args = parse_args_with_params_from(parser, arguments)
 
     accelerator, devices, strategy = get_devices(args.dev)
-    n_devices = len(devices) if isinstance(devices, list) else devices
-    n_devices = 1 if isinstance(devices, str) else n_devices
+    n_devices = resolve_n_devices(devices)
 
     output_file = open(args.metric_path, "w")
 

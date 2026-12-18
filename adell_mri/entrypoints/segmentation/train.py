@@ -44,6 +44,7 @@ from adell_mri.utils.pl_utils import (
     get_devices,
     get_logger,
     log_steps_per_epoch,
+    resolve_n_devices,
     teardown_everything,
 )
 from adell_mri.utils.python_logging import get_logger as get_python_logger
@@ -494,12 +495,12 @@ def main(arguments):
         else:
             all_feature_params = None
 
-        if isinstance(devices, list):
-            n_devices = len(devices)
-            nw = args.n_workers // n_devices
-        else:
-            n_devices = 1
-            nw = args.n_workers
+        n_devices = resolve_n_devices(devices)
+        nw = (
+            args.n_workers // n_devices
+            if isinstance(devices, list)
+            else args.n_workers
+        )
 
         n_samples_available = len(train_dataset)
         bs, _, steps_per_epoch = get_batch_size_and_steps_per_epoch(

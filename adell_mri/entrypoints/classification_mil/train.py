@@ -39,6 +39,7 @@ from adell_mri.utils.pl_utils import (
     get_devices,
     get_logger,
     log_steps_per_epoch,
+    resolve_n_devices,
     teardown_everything,
 )
 from adell_mri.utils.python_logging import get_logger as get_python_logger
@@ -128,7 +129,7 @@ def main(arguments):
     g, rng = get_generator_and_rng(args.seed)
 
     accelerator, devices, strategy = get_devices(args.dev)
-    n_devices = len(devices) if isinstance(devices, list) else 1
+    n_devices = resolve_n_devices(devices)
     gpu_lock = GPULock()
     if devices == "auto":
         is_auto = True

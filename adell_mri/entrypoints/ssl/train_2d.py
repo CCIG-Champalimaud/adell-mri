@@ -35,6 +35,7 @@ from adell_mri.utils.pl_utils import (
     get_devices,
     get_logger,
     log_steps_per_epoch,
+    resolve_n_devices,
 )
 from adell_mri.utils.python_logging import get_logger as get_python_logger
 from adell_mri.utils.samplers import get_train_sampler
@@ -247,7 +248,7 @@ def main(arguments):
 
     transforms.set_random_state(args.seed)
 
-    n_devices = len(devices) if isinstance(devices, list) else 1
+    n_devices = resolve_n_devices(devices)
     if args.jpeg_dataset is True:
         n_samples_available = len(train_list)
     else:

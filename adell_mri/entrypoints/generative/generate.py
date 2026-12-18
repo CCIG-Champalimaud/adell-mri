@@ -28,7 +28,7 @@ from adell_mri.utils.parser import (
     parse_args_with_params_from,
     parse_ids,
 )
-from adell_mri.utils.pl_utils import get_devices
+from adell_mri.utils.pl_utils import get_devices, resolve_n_devices
 from adell_mri.utils.python_logging import get_logger
 from adell_mri.utils.torch_utils import (
     ensure_gpu_visibility,
@@ -298,8 +298,7 @@ def main(arguments):
     ckpt = torch.load(args.checkpoint[0], weights_only=False)
 
     accelerator, devices, strategy = get_devices(args.dev)
-    n_devices = len(devices) if isinstance(devices, list) else devices
-    n_devices = 1 if isinstance(devices, str) else n_devices
+    n_devices = resolve_n_devices(devices)
 
     specs = fetch_specifications(ckpt)
     network_config = specs["network_config"]

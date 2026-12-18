@@ -40,6 +40,7 @@ from adell_mri.utils.pl_utils import (
     get_devices,
     get_logger,
     log_steps_per_epoch,
+    resolve_n_devices,
 )
 from adell_mri.utils.python_logging import get_logger as get_python_logger
 from adell_mri.utils.samplers import get_train_sampler
@@ -193,7 +194,7 @@ def main(arguments):
     g, rng = get_generator_and_rng(args.seed)
 
     accelerator, devices, strategy = get_devices(args.dev)
-    n_devices = len(devices) if isinstance(devices, list) else 1
+    n_devices = resolve_n_devices(devices)
     if n_devices > 1 and args.model_type in ["ae", "ldm"]:
         strategy = "ddp_find_unused_parameters_true"
 

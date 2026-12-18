@@ -647,6 +647,27 @@ def get_pl_logger(
 get_logger = get_pl_logger
 
 
+def resolve_n_devices(
+    devices: list[int] | int | str,
+) -> int:
+    """
+    Resolves the number of devices from a ``get_devices`` output.
+
+    Args:
+        devices (list[int] | int | str): devices as returned by
+            :func:`get_devices` (a list of device IDs, a single device
+            index or ``"auto"``).
+
+    Returns:
+        int: number of devices (1 for ``"auto"``).
+    """
+    if isinstance(devices, list):
+        return len(devices)
+    if isinstance(devices, int):
+        return devices
+    return 1
+
+
 def get_devices(
     device_str: str, strategy: str = None
 ) -> Tuple[str, Union[List[int], int], str]:
