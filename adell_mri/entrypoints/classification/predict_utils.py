@@ -13,7 +13,6 @@ from typing import Any
 
 import torch
 
-from adell_mri.modules.classification.losses import OrdinalSigmoidalLoss
 from adell_mri.utils.generic_utils import make_json_serializable
 
 
@@ -219,26 +218,6 @@ def resolve_checkpoint_list(
     if one_to_one and ensemble is None:
         return [checkpoints[iteration]]
     return checkpoints
-
-
-def configure_loss_fn(config, n_classes, objective="cat"):
-    """
-    Assign a loss function to a network or ensemble config dict.
-
-    The loss is stored in-place under ``config["loss_fn"]``.
-
-    Args:
-        config (dict): Network or ensemble configuration. Mutated in-place.
-        n_classes (int): Number of output classes.
-        objective (str, optional): Classification objective (``"cat"`` or
-            ``"ord"``). Defaults to ``"cat"``.
-    """
-    if n_classes == 2:
-        config["loss_fn"] = torch.nn.BCEWithLogitsLoss()
-    elif objective == "ord":
-        config["loss_fn"] = OrdinalSigmoidalLoss(n_classes=n_classes)
-    else:
-        config["loss_fn"] = torch.nn.CrossEntropyLoss()
 
 
 def resolve_postprocessing(
