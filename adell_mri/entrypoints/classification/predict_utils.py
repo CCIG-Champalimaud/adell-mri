@@ -14,6 +14,7 @@ from typing import Any
 import torch
 
 from adell_mri.utils.generic_utils import make_json_serializable
+from adell_mri.utils.parser import parse_ids
 
 
 def predict_step_with_tta(
@@ -185,6 +186,25 @@ class ClassificationPredictionAccumulator:
             "checkpoint": self.checkpoint,
             **self._data,
         }
+
+
+def resolve_prediction_ids(
+    prediction_ids: list[str] | None, data_dict: Any
+) -> list[list[str]]:
+    """
+    Resolves the prediction ID sets from the CLI (defaults to all data).
+
+    Args:
+        prediction_ids (list[str] | None): comma-separated prediction ID
+            sets (or ID files). Defaults to None (all dataset IDs).
+        data_dict (Any): dataset used as the default source of IDs.
+
+    Returns:
+        list[list[str]]: one list of IDs per prediction iteration.
+    """
+    if prediction_ids:
+        return parse_ids(prediction_ids)
+    return [[k for k in data_dict]]
 
 
 def resolve_checkpoint_list(
