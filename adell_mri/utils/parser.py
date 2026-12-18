@@ -1,5 +1,5 @@
 """
-Set of functions to make argparse compatible with YAML config files. In 
+Set of functions to make argparse compatible with YAML config files. In
 essence, these functions replace arguments in a given argparse.Namespace using
 a given YAML configuration file.
 """
@@ -96,6 +96,30 @@ def get_params(path: str) -> Dict[str, Any]:
     else:
         params = read_param_file(path)
     return params
+
+
+def parse_args_with_params_from(
+    parser: argparse.ArgumentParser, arguments: list[str] | None = None
+) -> argparse.Namespace:
+    """
+    Parses CLI arguments and merges parameters from ``--params_from``.
+
+    The merge priority is: default arguments < ``--params_from`` values <
+    command line arguments.
+
+    Args:
+        parser (argparse.ArgumentParser): configured argument parser.
+        arguments (list[str], optional): CLI arguments. Defaults to None
+            (``sys.argv[1:]``).
+
+    Returns:
+        argparse.Namespace: parsed and merged arguments.
+    """
+    args = parser.parse_args(arguments)
+    if args.params_from is not None:
+        param_dict = get_params(args.params_from)
+        args = merge_args(args, param_dict, sys.argv[1:])
+    return args
 
 
 def merge_args(
