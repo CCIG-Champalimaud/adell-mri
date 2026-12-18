@@ -2,7 +2,6 @@ import sys
 from copy import deepcopy
 
 import monai
-import numpy as np
 import torch
 from lightning.pytorch import Trainer
 from lightning.pytorch.callbacks import RichProgressBar
@@ -10,13 +9,18 @@ from lightning.pytorch.callbacks import RichProgressBar
 from adell_mri.constants import PREFETCH_FACTOR
 from adell_mri.entrypoints.assemble_args import Parser
 from adell_mri.entrypoints.cli_utils import fail
+from adell_mri.entrypoints.ssl._train_common import (
+    build_ssl_checkpoint_callback,
+    log_ssl_metrics,
+    resolve_ssl_n_workers,
+    resolve_ssl_schedule,
+)
 from adell_mri.modules.config_parsing import parse_config_ssl, parse_config_unet
 from adell_mri.transform_factory import SSLTransforms, get_augmentations_ssl
 from adell_mri.utils.dataset import Dataset
 from adell_mri.utils.generic_utils import return_first_not_none, safe_collate
 from adell_mri.utils.network_factories import (
     get_ema,
-    get_ssl_checkpoint_net_type,
     get_ssl_network,
     get_stop_gradients,
 )
@@ -24,7 +28,6 @@ from adell_mri.utils.optimizer_factory import optimizer_eps_from_precision
 from adell_mri.utils.pl_callbacks import SpectralNorm
 from adell_mri.utils.pl_utils import (
     get_batch_size_and_steps_per_epoch,
-    get_ckpt_callback,
     get_devices,
     get_logger,
     log_steps_per_epoch,
@@ -207,22 +210,18 @@ def main(arguments):
         logger_=logger,
     )
     network_config_correct["batch_size"] = bs
-    steps_per_epoch_optim = max(1, int(np.ceil(steps_per_epoch / agb)))
-    max_epochs = args.max_epochs
-    max_steps = -1
-    max_steps_optim = args.max_epochs * steps_per_epoch_optim
-    warmup_steps = args.warmup_epochs * steps_per_epoch_optim
-    check_val_every_n_epoch = args.check_val_every_n_epoch
-    val_check_interval = None
-    warmup_steps = int(warmup_steps)
-    max_steps_optim = int(max_steps_optim)
+    schedule = resolve_ssl_schedule(args, steps_per_epoch)
+    steps_per_epoch_optim = schedule["steps_per_epoch_optim"]
+    max_epochs = schedule["max_epochs"]
+    max_steps = schedule["max_steps"]
+    max_steps_optim = schedule["max_steps_optim"]
+    warmup_steps = schedule["warmup_steps"]
+    check_val_every_n_epoch = schedule["check_val_every_n_epoch"]
+    val_check_interval = schedule["val_check_interval"]
 
     ema = get_ema(args.ssl_method, max_steps_optim)
 
-    if isinstance(devices, list):
-        n_workers = args.n_workers // len(devices)
-    else:
-        n_workers = args.n_workers // devices
+    n_workers = resolve_ssl_n_workers(args, devices)
 
     train_sampler = get_train_sampler(
         train_dataset,
@@ -299,20 +298,13 @@ def main(arguments):
     callbacks = [RichProgressBar()]
 
     epochs_ckpt = max_epochs
-    ckpt_callback, ckpt_path, status = get_ckpt_callback(
-        checkpoint_dir=args.checkpoint_dir,
-        checkpoint_name=args.checkpoint_name,
-        max_epochs=epochs_ckpt,
-        resume_from_last=args.resume_from_last,
-        val_fold=None,
-        monitor="val_loss",
-        metadata={
-            "train_pids": train_pids,
-            "network_config": network_config,
-            "transform_arguments": transform_args,
-            "ssl_method": args.ssl_method,
-            "net_type": get_ssl_checkpoint_net_type(ssl),
-        },
+    ckpt_callback, ckpt_path, status = build_ssl_checkpoint_callback(
+        args,
+        epochs_ckpt,
+        train_pids,
+        network_config,
+        transform_args,
+        ssl,
     )
     if ckpt_callback is not None:
         callbacks.append(ckpt_callback)
@@ -376,16 +368,7 @@ def main(arguments):
         val_loader,
         weights_only=False,
     )[0]
-    for k in test_metrics:
-        out = test_metrics[k]
-        try:
-            value = float(out.detach().numpy())
-        except Exception:
-            value = float(out)
-        x = f"{k},{0},{0},{value}"
-        output_file.write(x + "\n")
-    x = "{},{},{},{}".format("train_ids", 0, 0, ":".join(train_pids))
-    output_file.write(x + "\n")
+    log_ssl_metrics(output_file, test_metrics, train_pids)
 
     # just in case
     torch.cuda.empty_cache()
