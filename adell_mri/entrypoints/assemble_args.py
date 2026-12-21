@@ -724,8 +724,7 @@ argument_factory = {
     "ae_checkpoint_name": dict(
         type=str,
         default=None,
-        help="Autoencoder checkpoint name. Defaults to "
-        "{checkpoint_name}_ae.",
+        help="Autoencoder checkpoint name. Defaults to {checkpoint_name}_ae.",
     ),
     "ae_max_epochs": dict(
         type=int,
@@ -905,8 +904,7 @@ argument_factory = {
         nargs="+",
         default=["lpips", "ssim", "ms_ssim", "psnr", "mse"],
         choices=["lpips", "ssim", "ms_ssim", "psnr", "mse"],
-        help="Reconstruction metrics computed on paired images (computed "
-        "per channel).",
+        help="Reconstruction metrics computed on paired images (computed per channel).",
     ),
     "compute_memorization": dict(
         action="store_true",

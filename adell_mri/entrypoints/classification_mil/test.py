@@ -128,7 +128,7 @@ def main(arguments):
 
     ensure_non_empty(
         data_dict,
-        "training",
+        "testing",
         args.dataset_json,
         args.image_keys,
         labels=args.label_keys,

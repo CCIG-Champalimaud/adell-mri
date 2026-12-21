@@ -164,8 +164,8 @@ def main(arguments):
             intp.append("area")
             intp_resampling_augmentations.append("bilinear")
     non_adc_keys = [k for k in keys if k not in adc_keys]
-    intp.extend(["nearest"] * len(label_keys))
-    intp_resampling_augmentations.extend(["nearest"] * len(label_keys))
+    intp.extend(["nearest"])
+    intp_resampling_augmentations.extend(["nearest"])
     all_keys = [*keys, *label_keys]
     all_keys_t = [*all_keys]
     if args.resize_size is not None:

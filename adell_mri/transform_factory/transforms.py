@@ -514,8 +514,7 @@ class GenerationTransforms(TransformMixin):
                 raise ValueError("--mask_classes requires --input_mask_keys")
             if len(self.mask_classes) != len(self.input_mask_keys):
                 raise ValueError(
-                    "--mask_classes must have one entry per "
-                    "--input_mask_keys key"
+                    "--mask_classes must have one entry per --input_mask_keys key"
                 )
 
     def pre_transforms(self):
