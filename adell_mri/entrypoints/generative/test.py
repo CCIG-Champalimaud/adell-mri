@@ -538,6 +538,7 @@ def main(arguments, feature_extractor: torch.nn.Module | None = None):
                 f"model type '{model_type}'"
             )
         progress = get_progress(transient=True)
+        progress.start()
         for data in progress.track(loader):
             images = data["image"].to(args.dev)
             if (
@@ -614,6 +615,7 @@ def main(arguments, feature_extractor: torch.nn.Module | None = None):
                     device=args.dev if "cuda" in args.dev else "cpu",
                     keys=list(data["key"]),
                 )
+        progress.stop()
     elif args.generated_dir is not None:
         if args.checkpoint is not None:
             raise ValueError(
