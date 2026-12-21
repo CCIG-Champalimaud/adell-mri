@@ -114,14 +114,13 @@ def dataset(tmp_path):
 
 
 def read_metrics(metric_path):
-    metrics = {}
+    """Reads the global metrics from the output JSON (flattened)."""
     with open(metric_path) as f:
-        for line in f:
-            line = line.strip()
-            if not line:
-                continue
-            key, value = line.split(",", 1)
-            metrics[key] = float(value)
+        output = json.load(f)
+    metrics = {k: v for k, v in output.items() if isinstance(v, (int, float))}
+    for name, values in output["global"].items():
+        for key, value in values.items():
+            metrics[f"{name}_{key}"] = value
     return metrics
 
 
@@ -138,7 +137,7 @@ def base_test_arguments(dataset, tmp_path):
         "--batch_size",
         "2",
         "--metric_path",
-        str(tmp_path / "metrics.csv"),
+        str(tmp_path / "metrics.json"),
     ]
 
 
@@ -251,7 +250,7 @@ def test_autoencoder_reconstruction_and_memorization_metrics(dataset, tmp_path):
         ],
         feature_extractor=MockFeatureExtractor(),
     )
-    metrics = read_metrics(tmp_path / "metrics.csv")
+    metrics = read_metrics(tmp_path / "metrics.json")
     assert metrics["n_real_samples"] == len(TEST_IDS)
     assert metrics["n_generated_samples"] == len(TEST_IDS)
     # distribution metrics are reported per channel and as a mean
@@ -278,6 +277,19 @@ def test_autoencoder_reconstruction_and_memorization_metrics(dataset, tmp_path):
     assert metrics["train_coverage_mean"] >= 0.0
     assert metrics["copy_fraction_mean"] <= 1.0
 
+    # per-image reconstruction metrics keyed by the dataset record key
+    with open(tmp_path / "metrics.json") as f:
+        output = json.load(f)
+    assert sorted(output["per_image_metrics"].keys()) == sorted(TEST_IDS)
+    for image_metrics in output["per_image_metrics"].values():
+        for name in ["mse", "psnr", "ssim"]:
+            assert name in image_metrics
+            assert set(image_metrics[name]) == {"ch0", "mean"}
+        assert 0.0 <= image_metrics["mse"]["ch0"] <= 4.0
+        assert image_metrics["ssim"]["ch0"] <= 1.0
+    # distribution/memorization metrics are set-level (no per-image values)
+    assert "fid" not in next(iter(output["per_image_metrics"].values()))
+
 
 def test_gan_checkpoint_metrics(dataset, tmp_path):
     checkpoint = train_gan(dataset, tmp_path)
@@ -300,7 +312,7 @@ def test_gan_checkpoint_metrics(dataset, tmp_path):
         ],
         feature_extractor=MockFeatureExtractor(),
     )
-    metrics = read_metrics(tmp_path / "metrics.csv")
+    metrics = read_metrics(tmp_path / "metrics.json")
     assert metrics["n_generated_samples"] == len(TEST_IDS)
     assert "fid_mean" in metrics
     assert "cmmd_mean" in metrics
@@ -324,7 +336,7 @@ def test_gan_checkpoint_metrics(dataset, tmp_path):
         ],
         feature_extractor=MockFeatureExtractor(),
     )
-    metrics = read_metrics(tmp_path / "metrics.csv")
+    metrics = read_metrics(tmp_path / "metrics.json")
     assert metrics["n_generated_samples"] == 2
     assert metrics["n_real_samples"] == N_CASES
     assert "fid_mean" in metrics
@@ -368,7 +380,7 @@ def test_gan_checkpoint_metrics(dataset, tmp_path):
         ],
         feature_extractor=MockFeatureExtractor(),
     )
-    metrics = read_metrics(tmp_path / "metrics.csv")
+    metrics = read_metrics(tmp_path / "metrics.json")
     assert metrics["n_generated_samples"] == N_CASES
     assert "fid_mean" in metrics
     assert "mse_mean" in metrics
@@ -400,11 +412,18 @@ def test_generated_dir_with_paired_originals(dataset, tmp_path):
         ],
         feature_extractor=MockFeatureExtractor(),
     )
-    metrics = read_metrics(tmp_path / "metrics.csv")
+    metrics = read_metrics(tmp_path / "metrics.json")
     # identical distributions and perfect reconstructions
     assert metrics["fid_ch0"] == pytest.approx(0.0, abs=1.0e-3)
     assert metrics["mse_ch0"] == pytest.approx(0.0, abs=1.0e-4)
     assert metrics["psnr_ch0"] > 50.0
+    # per-image metrics keyed by the file identifier
+    with open(tmp_path / "metrics.json") as f:
+        output = json.load(f)
+    assert sorted(output["per_image_metrics"].keys()) == sorted(TEST_IDS)
+    for image_metrics in output["per_image_metrics"].values():
+        assert image_metrics["mse"]["ch0"] == pytest.approx(0.0, abs=1.0e-4)
+        assert image_metrics["psnr"]["ch0"] > 50.0
 
 
 def test_generated_dir_without_real_reference_raises(dataset, tmp_path):
@@ -443,7 +462,7 @@ def test_missing_feature_extractor_skips_distribution_metrics(
             ]
         )
     assert "skipping the distribution metrics" in caplog.text
-    metrics = read_metrics(tmp_path / "metrics.csv")
+    metrics = read_metrics(tmp_path / "metrics.json")
     # no distribution metrics were computed (no features accumulated)
     assert not any(key.startswith("fid") for key in metrics)
     assert metrics["n_real_samples"] == 0
@@ -507,7 +526,7 @@ def test_ldm_unconditional_sampling_metrics(dataset, tmp_path):
         ],
         feature_extractor=MockFeatureExtractor(),
     )
-    metrics = read_metrics(tmp_path / "metrics.csv")
+    metrics = read_metrics(tmp_path / "metrics.json")
     assert metrics["n_generated_samples"] == 2
     assert metrics["n_real_samples"] == N_CASES
     assert "fid_mean" in metrics

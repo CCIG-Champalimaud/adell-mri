@@ -265,6 +265,61 @@ def test_reconstruction_metrics_rejects_unknown_metric():
 
 
 @pytest.mark.parametrize("spatial_dims", [2, 3])
+def test_reconstruction_metrics_per_image(spatial_dims):
+    torch.manual_seed(0)
+    # both samples share the same (reference, reconstruction) pair
+    reference = (torch.rand(1, 2, *[16] * spatial_dims) * 2.0 - 1.0).repeat(
+        2, *([1] * (spatial_dims + 1))
+    )
+    reconstruction = reference * 0.5
+    metrics = ReconstructionMetrics(
+        metric_names=["mse", "psnr"], spatial_dims=spatial_dims
+    )
+    metrics.update(reconstruction, reference, keys=["a", "b"])
+    per_image = metrics.compute_per_image()
+    assert sorted(per_image.keys()) == ["a", "b"]
+    # identical (reconstruction, reference) pairs yield identical values
+    assert per_image["a"]["mse"] == per_image["b"]["mse"]
+    assert per_image["a"]["psnr"] == per_image["b"]["psnr"]
+    # the global average matches the per-image values
+    results = metrics.compute()
+    assert results["mse"][0] == pytest.approx(
+        np.mean([per_image["a"]["mse"][0], per_image["b"]["mse"][0]])
+    )
+    # different images get different values
+    reconstruction_half = torch.stack(
+        [reconstruction[0] * 0.5, reconstruction[1]], dim=0
+    )
+    metrics = ReconstructionMetrics(
+        metric_names=["mse"], spatial_dims=spatial_dims
+    )
+    metrics.update(reconstruction_half, reference, keys=["a", "b"])
+    per_image = metrics.compute_per_image()
+    assert per_image["a"]["mse"][0] > per_image["b"]["mse"][0]
+
+
+def test_reconstruction_metrics_rejects_key_mismatch():
+    images = torch.rand(2, 1, 16, 16)
+    metrics = ReconstructionMetrics(metric_names=["mse"], spatial_dims=2)
+    with pytest.raises(ValueError):
+        metrics.update(images, images, keys=["only_one_key"])
+
+
+def test_reconstruction_metrics_default_keys_are_sequential():
+    images = torch.rand(2, 1, 16, 16)
+    metrics = ReconstructionMetrics(metric_names=["mse"], spatial_dims=2)
+    metrics.update(images, images)
+    metrics.update(images, images)
+    per_image = metrics.compute_per_image()
+    assert sorted(per_image.keys()) == [
+        "sample_0",
+        "sample_1",
+        "sample_2",
+        "sample_3",
+    ]
+
+
+@pytest.mark.parametrize("spatial_dims", [2, 3])
 def test_reconstruction_metrics_ms_ssim(spatial_dims):
     torch.manual_seed(0)
     size = [32] * spatial_dims
