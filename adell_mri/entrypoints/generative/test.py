@@ -19,8 +19,14 @@ Evaluation can be run from a checkpoint (generating or reconstructing on
 the fly) or from pre-generated images produced by ``adell generative
 generate`` (``{id}_gen.mha`` files, optionally paired with ``{id}_orig.mha``
 files saved with ``--keep_original``).
+
+The results are written to ``--metric_path`` as a JSON file with a
+``per_image_metrics`` entry (per-image reconstruction metrics keyed by
+image identifier) and a ``global`` entry with the average metrics
+(per-channel values and the mean over channels for every metric).
 """
 
+import json
 import os
 from dataclasses import dataclass
 from pathlib import Path
@@ -54,12 +60,16 @@ from adell_mri.modules.generative_metrics import (
     compute_kid,
     compute_memorization_metrics,
     compute_spatial_fid,
-    write_metrics_rows,
+    to_channelwise_dict,
 )
 from adell_mri.transform_factory import GenerationTransforms
 from adell_mri.utils.dataset import Dataset
 from adell_mri.utils.dataset_filters import apply_excluded_ids, ensure_non_empty
-from adell_mri.utils.generic_utils import return_first_not_none, safe_collate
+from adell_mri.utils.generic_utils import (
+    make_json_serializable,
+    return_first_not_none,
+    safe_collate,
+)
 from adell_mri.utils.parser import parse_args_with_params_from, parse_ids
 from adell_mri.utils.python_logging import get_logger
 from adell_mri.utils.torch_utils import (
@@ -356,8 +366,6 @@ def main(arguments, feature_extractor: torch.nn.Module | None = None):
 
     _, rng = get_generator_and_rng(args.seed)
 
-    output_file = open(args.metric_path, "w")
-
     # load the model from the checkpoint (if any)
     network = None
     specs = None
@@ -490,19 +498,20 @@ def main(arguments, feature_extractor: torch.nn.Module | None = None):
                 ]
             ),
         )
-        outputs.n_generated = generate_unconditional_samples(
-            network,
-            size,
-            model_type,
-            args,
-            inference_dtype,
-            logger,
-            cat_condition,
-            num_condition,
-            gen_accumulator=outputs.gen_features,
-            feature_extractor=feature_extractor,
-            save_path=args.output_path,
-        )
+        with torch.inference_mode():
+            outputs.n_generated = generate_unconditional_samples(
+                network,
+                size,
+                model_type,
+                args,
+                inference_dtype,
+                logger,
+                cat_condition,
+                num_condition,
+                gen_accumulator=outputs.gen_features,
+                feature_extractor=feature_extractor,
+                save_path=args.output_path,
+            )
     elif args.dataset_json is not None:
         # dataset mode: generate/reconstruct for every record
         transform_arguments = (
@@ -546,35 +555,36 @@ def main(arguments, feature_extractor: torch.nn.Module | None = None):
                 outputs.real_features.add(images, feature_extractor)
                 outputs.n_real += images.shape[0]
             generated = None
-            if args.checkpoint is None:
-                generated = None
-            elif model_type == "ae":
-                generated = network.reconstruct(images)
-            elif model_type == "gan":
-                generated = generate_gan_samples(
-                    network,
-                    images,
-                    args,
-                    data,
-                    cat_condition,
-                    num_condition,
-                    args.dev,
-                )
-            elif model_type in DIFFUSION_MODEL_TYPES:
-                generated = generate_diffusion_samples(
-                    network,
-                    images,
-                    size,
-                    args,
-                    data,
-                    cat_condition,
-                    num_condition,
-                    inference_dtype,
-                    args.dev,
-                )
+            with torch.inference_mode():
+                if args.checkpoint is None:
+                    generated = None
+                elif model_type == "ae":
+                    generated = network.reconstruct(images)
+                elif model_type == "gan":
+                    generated = generate_gan_samples(
+                        network,
+                        images,
+                        args,
+                        data,
+                        cat_condition,
+                        num_condition,
+                        args.dev,
+                    )
+                elif model_type in DIFFUSION_MODEL_TYPES:
+                    generated = generate_diffusion_samples(
+                        network,
+                        images,
+                        size,
+                        args,
+                        data,
+                        cat_condition,
+                        num_condition,
+                        inference_dtype,
+                        args.dev,
+                    )
             if generated is None:
                 continue
-            generated = generated.detach().float().cpu()
+            generated = generated.detach().float()
             outputs.n_generated += generated.shape[0]
             if args.distribution_metrics:
                 outputs.gen_features.add(generated, feature_extractor)
@@ -587,14 +597,21 @@ def main(arguments, feature_extractor: torch.nn.Module | None = None):
                     )
                     if os.path.exists(output_image_path) and not args.overwrite:
                         continue
-                    save_sitk_image(image, output_image_path, spacing=spacing)
+                    save_sitk_image(
+                        image.cpu(), output_image_path, spacing=spacing
+                    )
             if compute_reconstruction:
                 if outputs.reconstruction_metrics is None:
                     outputs.reconstruction_metrics = ReconstructionMetrics(
                         metric_names=args.reconstruction_metrics,
                         spatial_dims=generated.ndim - 2,
                     )
-                outputs.reconstruction_metrics.update(generated, images.cpu())
+                outputs.reconstruction_metrics.update(
+                    generated,
+                    images,
+                    device=args.dev if "cuda" in args.dev else "cpu",
+                    keys=list(data["key"]),
+                )
     elif args.generated_dir is not None:
         if args.checkpoint is not None:
             raise ValueError(
@@ -652,7 +669,13 @@ def main(arguments, feature_extractor: torch.nn.Module | None = None):
                 spatial_dims=gen_images.ndim - 2,
             )
             outputs.reconstruction_metrics.update(
-                gen_images, torch.stack(real_images, dim=0)
+                gen_images,
+                torch.stack(real_images, dim=0),
+                device=args.dev if "cuda" in args.dev else "cpu",
+                keys=[
+                    os.path.basename(path).removesuffix("_gen.mha")
+                    for path in generated_paths
+                ],
             )
     else:
         raise Exception(
@@ -661,10 +684,7 @@ def main(arguments, feature_extractor: torch.nn.Module | None = None):
         )
 
     # aggregate the metric results
-    results: dict[str, Any] = {
-        "n_real_samples": outputs.n_real,
-        "n_generated_samples": outputs.n_generated,
-    }
+    global_metrics: dict[str, Any] = {}
     if (
         args.distribution_metrics
         and outputs.real_features is not None
@@ -692,7 +712,7 @@ def main(arguments, feature_extractor: torch.nn.Module | None = None):
                     raise ValueError(
                         f"Unsupported distribution metric '{name}'"
                     )
-                results.setdefault(name, []).append(value)
+                global_metrics.setdefault(name, []).append(value)
     if (
         args.compute_memorization
         and outputs.real_features is not None
@@ -743,11 +763,31 @@ def main(arguments, feature_extractor: torch.nn.Module | None = None):
                     copy_percentile=args.copy_percentile,
                 )
                 for name, value in metrics.items():
-                    results.setdefault(name, []).append(value)
+                    global_metrics.setdefault(name, []).append(value)
     if outputs.reconstruction_metrics is not None:
         for name, values in outputs.reconstruction_metrics.compute().items():
-            results[name] = values
+            global_metrics[name] = values
 
-    write_metrics_rows(output_file, results)
-    output_file.close()
+    output = {
+        "n_real_samples": outputs.n_real,
+        "n_generated_samples": outputs.n_generated,
+        "per_image_metrics": {},
+        "global": {
+            name: to_channelwise_dict(values)
+            for name, values in global_metrics.items()
+        },
+    }
+    if outputs.reconstruction_metrics is not None:
+        output["per_image_metrics"] = {
+            key: {
+                name: to_channelwise_dict(values)
+                for name, values in image_metrics.items()
+            }
+            for key, image_metrics in (
+                outputs.reconstruction_metrics.compute_per_image().items()
+            )
+        }
+
+    with open(args.metric_path, "w") as output_file:
+        json.dump(make_json_serializable(output), output_file, indent=2)
     logger.info("Metrics written to %s", args.metric_path)
