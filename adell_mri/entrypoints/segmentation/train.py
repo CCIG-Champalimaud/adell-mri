@@ -1,15 +1,20 @@
-import ast
 import warnings
 
 import monai
 import numpy as np
 import torch
-from lightning.pytorch import Trainer
 from lightning.pytorch.callbacks import EarlyStopping, RichProgressBar
 from lightning.pytorch.utilities.combined_loader import CombinedLoader
-from sklearn.model_selection import KFold, train_test_split
+from sklearn.model_selection import train_test_split
 
 from adell_mri.entrypoints.assemble_args import Parser
+from adell_mri.entrypoints.segmentation._utils import (
+    build_interpolation_lists,
+    build_network_args,
+    get_network_aux_keys,
+    if_none_else,
+    resolve_encoder,
+)
 from adell_mri.modules.config_parsing import parse_config_unet
 from adell_mri.transform_factory import (
     SegmentationTransforms,
@@ -19,6 +24,7 @@ from adell_mri.transform_factory.semi_sl_segmentation import (
     get_semi_sl_transforms,
 )
 from adell_mri.utils.dataset import Dataset
+from adell_mri.utils.folds import get_fold_generator
 from adell_mri.utils.generic_utils import (
     collate_last_slice,
     get_loss_param_dict,
@@ -31,19 +37,21 @@ from adell_mri.utils.monai_transforms import (
     RandomSlices,
     SlicesToFirst,
 )
-from adell_mri.utils.network_factories import (
-    get_segmentation_network,
-    initialise_ssl_from_ckpt,
-)
+from adell_mri.utils.network_factories import get_segmentation_network
 from adell_mri.utils.optimizer_factory import optimizer_eps_from_precision
-from adell_mri.utils.parser import parse_ids
-from adell_mri.utils.pl_callbacks import EMACallback, SpectralNorm
+from adell_mri.utils.parser import merge_augment_args
+from adell_mri.utils.pl_callbacks import SpectralNorm
 from adell_mri.utils.pl_utils import (
+    build_trainer,
+    decode_classification_metric,
     get_batch_size_and_steps_per_epoch,
     get_ckpt_callback,
     get_devices,
+    get_ema_callback,
     get_logger,
     log_steps_per_epoch,
+    log_test_metrics,
+    resolve_n_devices,
     teardown_everything,
 )
 from adell_mri.utils.python_logging import get_logger as get_python_logger
@@ -60,16 +68,6 @@ warnings.filterwarnings(
     "ignore",
     message=".*unable to generate class balanced samples.*",
 )
-
-
-def if_none_else(x, obj):
-    if x is None:
-        return obj
-    return x
-
-
-def inter_size(a, b):
-    return len(set.intersection(set(a), set(b)))
 
 
 def main(arguments):
@@ -177,39 +175,22 @@ def main(arguments):
     feature_keys = if_none_else(args.feature_keys, [])
 
     all_aux_keys = aux_keys + aux_mask_keys
-    if len(all_aux_keys) > 0:
-        aux_key_net = "aux_key"
-    else:
-        aux_key_net = None
-    if len(feature_keys) > 0:
-        feature_key_net = "tabular_features"
-    else:
-        feature_key_net = None
-
-    adc_keys = [k for k in adc_keys if k in keys]
-    intp = []
-    intp_resampling_augmentations = []
-    for k in keys:
-        if k in mask_image_keys:
-            intp.append("nearest")
-            intp_resampling_augmentations.append("nearest")
-        else:
-            intp.append("area")
-            intp_resampling_augmentations.append("bilinear")
-    non_adc_keys = [k for k in keys if k not in adc_keys]
-    intp.extend(
-        [
-            *["nearest"] * len(label_keys),
-            *["area"] * len(aux_keys),
-            *["nearest"] * len(aux_mask_keys),
-        ]
+    aux_key_net, feature_key_net = get_network_aux_keys(
+        all_aux_keys, feature_keys
     )
-    intp_resampling_augmentations.extend(
-        [
-            *["nearest"] * len(label_keys),
-            *["bilinear"] * len(aux_keys),
-            *["nearest"] * len(aux_mask_keys),
-        ]
+
+    (
+        adc_keys,
+        non_adc_keys,
+        intp,
+        intp_resampling_augmentations,
+    ) = build_interpolation_lists(
+        keys,
+        mask_image_keys,
+        adc_keys,
+        aux_keys,
+        aux_mask_keys,
+        n_label_interpolations=len(label_keys),
     )
     all_keys = [*keys, *label_keys, *aux_keys, *aux_mask_keys]
     all_keys_t = [*all_keys, *feature_keys]
@@ -261,30 +242,16 @@ def main(arguments):
     if args.batch_size is not None:
         network_config["batch_size"] = args.batch_size
 
-    if args.folds is None:
-        if args.n_folds > 1:
-            fold_generator = KFold(
-                args.n_folds, shuffle=True, random_state=args.seed
-            ).split(all_pids)
-        else:
-            fold_generator = iter(
-                [train_test_split(range(len(all_pids)), test_size=0.2)]
-            )
-    else:
-        args.folds = parse_ids(args.folds)
-        folds = []
-        for fold_idx, val_ids in enumerate(args.folds):
-            train_idxs = [i for i, x in enumerate(all_pids) if x not in val_ids]
-            val_idxs = [i for i, x in enumerate(all_pids) if x in val_ids]
-            if len(train_idxs) == 0:
-                logger.info("No train samples in fold %s", fold_idx)
-                continue
-            if len(val_idxs) == 0:
-                logger.info("No val samples in fold %s", fold_idx)
-                continue
-            folds.append([train_idxs, val_idxs])
-        args.n_folds = len(folds)
-        fold_generator = iter(folds)
+    fold_generator, args.n_folds = get_fold_generator(
+        all_pids,
+        None,
+        args.n_folds,
+        args.folds,
+        args.seed,
+        logger,
+        stratified=False,
+        excluded_ids=None,
+    )
 
     csv_logger = CSVLogger(args.metric_path, not args.resume_from_last)
     for val_fold in range(args.n_folds):
@@ -352,10 +319,9 @@ def main(arguments):
             "random_crop_size": args.random_crop_size,
             "n_crops": args.n_crops,
             "flip_axis": [0, 1, 2],
-        } | (
-            ast.literal_eval(args.augment_args)
-            if args.augment_args is not None
-            else {}
+        }
+        augment_arguments = merge_augment_args(
+            augment_arguments, args.augment_args
         )
         if args.random_crop_size:
             get_all_crops_transform = [
@@ -494,12 +460,12 @@ def main(arguments):
         else:
             all_feature_params = None
 
-        if isinstance(devices, list):
-            n_devices = len(devices)
-            nw = args.n_workers // n_devices
-        else:
-            n_devices = 1
-            nw = args.n_workers
+        n_devices = resolve_n_devices(devices)
+        nw = (
+            args.n_workers // n_devices
+            if isinstance(devices, list)
+            else args.n_workers
+        )
 
         n_samples_available = len(train_dataset)
         bs, _, steps_per_epoch = get_batch_size_and_steps_per_epoch(
@@ -613,7 +579,7 @@ def main(arguments):
         def train_loader_call(batch_size):
             train_loader = torch.utils.data.DataLoader(
                 dataset=train_dataset,  # noqa: F821
-                batch_size=batch_size,  # noqa: F821
+                batch_size=batch_size,
                 num_workers=nw,
                 generator=g,
                 sampler=sampler,
@@ -625,7 +591,7 @@ def main(arguments):
             if args.semi_supervised is True:
                 train_semi_sl_loader = torch.utils.data.DataLoader(
                     dataset=train_semi_sl_dataset,
-                    batch_size=batch_size,  # noqa: F821
+                    batch_size=batch_size,
                     num_workers=nw,
                     generator=g,
                     collate_fn=collate_fn_train_semi_sl,
@@ -676,9 +642,6 @@ def main(arguments):
                 "min_size",
             )
 
-        steps_per_epoch_optim = max(
-            1, int(np.ceil(steps_per_epoch / args.accumulate_grad_batches))
-        )
         max_steps_optim = len(iter(train_loader)) * args.max_epochs
         log_steps_per_epoch(
             logger,
@@ -691,58 +654,41 @@ def main(arguments):
 
         if args.ema_decay is not None:
             callbacks.append(
-                EMACallback(
-                    decay=args.ema_decay,
-                    start_steps=int(
-                        args.ema_start_epoch * steps_per_epoch_optim
-                    ),
-                    warmup_steps=int(
-                        args.ema_warmup_epochs * steps_per_epoch_optim
-                    ),
-                    use_ema_weights=True,
+                get_ema_callback(
+                    args, steps_per_epoch, args.accumulate_grad_batches
                 )
             )
 
-        encoder = None
-        if args.net_type == "pretrained_encoder_unet":
-            if args.encoder_checkpoint is None:
-                raise ValueError(
-                    "--encoder_checkpoint is required when "
-                    "--net_type pretrained_encoder_unet"
-                )
-            encoder = initialise_ssl_from_ckpt(args.encoder_checkpoint[0])
-            encoder_lr = args.lr_encoder
-            if encoder_lr == 0.0:
-                for param in encoder.parameters():
-                    param.requires_grad = False
-        else:
-            encoder_lr = args.lr_encoder
-
-        unet = get_segmentation_network(
-            net_type=args.net_type,
-            network_config=network_config,
-            bottleneck_classification=args.bottleneck_classification,
-            clinical_feature_keys=feature_keys,
-            all_aux_keys=aux_keys,
-            clinical_feature_params=all_feature_params,
-            clinical_feature_key_net=feature_key_net,
-            aux_key_net=aux_key_net,
+        encoder, encoder_lr = resolve_encoder(
+            args, freeze_encoder_at_zero_lr=True
+        )
+        network_args = build_network_args(
+            args,
+            network_config,
+            n_classes,
+            keys,
+            feature_keys,
+            aux_keys,
+            aux_key_net,
+            feature_key_net,
+            all_feature_params,
+            encoder,
             max_epochs=args.max_epochs,
-            encoder=None if encoder is None else [encoder],
             picai_eval=args.picai_eval,
             lr_encoder=encoder_lr,
-            start_decay=args.start_decay,
-            warmup_steps=args.warmup_steps,
             deep_supervision=args.deep_supervision,
-            n_classes=n_classes,
-            keys=keys,
-            optimizer_str=args.optimizer,
-            train_loader_call=train_loader_call,
-            random_crop_size=args.random_crop_size,
+            semi_supervised=args.semi_supervised,
             crop_size=args.crop_size,
             pad_size=args.pad_size,
             resize_size=args.resize_size,
-            semi_supervised=args.semi_supervised,
+            train_loader_call=train_loader_call,
+            random_crop_size=args.random_crop_size,
+        )
+        network_args["optimizer_str"] = args.optimizer
+        network_args["start_decay"] = args.start_decay
+        network_args["warmup_steps"] = args.warmup_steps
+        unet = get_segmentation_network(
+            **network_args,
             max_steps_optim=max_steps_optim,
             optimizer_eps=optimizer_eps_from_precision(args.precision),
         )
@@ -779,25 +725,24 @@ def main(arguments):
                 "network_config": network_config,
             }
 
-        trainer = Trainer(
-            accelerator=dev,
-            devices=devices,
+        # some weird bug does not correctly infer the number of train/val
+        # batches so below we do it explicitly
+        trainer = build_trainer(
+            args,
+            dev,
+            devices,
+            strategy,
             logger=pl_logger,
             callbacks=callbacks,
-            strategy=strategy,
-            max_epochs=args.max_epochs,
             enable_checkpointing=ckpt,
-            accumulate_grad_batches=args.accumulate_grad_batches,
-            check_val_every_n_epoch=args.check_val_every_n_epoch,
-            log_every_n_steps=10,
+            steps_per_epoch=steps_per_epoch,
             precision=args.precision,
-            gradient_clip_val=args.gradient_clip_val,
-            detect_anomaly=False,
-            # some weird bug does not correctly infer the number of train/val
-            # batches so below we do it explicitly
-            limit_train_batches=steps_per_epoch,
-            limit_val_batches=len(iter(train_val_loader)) // n_devices,
-            use_distributed_sampler=False,
+            check_val_every_n_epoch=args.check_val_every_n_epoch,
+            extra_kwargs={
+                "log_every_n_steps": 10,
+                "detect_anomaly": False,
+                "limit_val_batches": len(iter(train_val_loader)) // n_devices,
+            },
         )
 
         trainer.fit(unet, train_loader, train_val_loader, ckpt_path=ckpt_path)
@@ -811,37 +756,17 @@ def main(arguments):
                 ckpt_path=ckpt_key,
                 weights_only=False,
             )[0]
-            for k in test_metrics:
-                out = test_metrics[k]
-                if n_classes == 2:
-                    try:
-                        value = float(out.detach().numpy())
-                    except Exception:
-                        value = float(out)
-                    x = {
-                        "metric": k,
-                        "checkpoint": ckpt_key,
-                        "val_fold": val_fold,
-                        "idx": 0,
-                        "value": value,
-                        "n_train": len(train_pids),
-                        "n_val": len(val_pids),
-                    }
-                    csv_logger.log(x)
-                    logger.info("%s", x)
-                else:
-                    for i, v in enumerate(out):
-                        x = {
-                            "metric": k,
-                            "checkpoint": ckpt_key,
-                            "val_fold": val_fold,
-                            "idx": i,
-                            "value": v,
-                            "n_train": len(train_pids),
-                            "n_val": len(val_pids),
-                        }
-                        csv_logger.log(x)
-                        logger.info("%s", x)
+            log_test_metrics(
+                csv_logger,
+                test_metrics,
+                ckpt_key,
+                val_fold,
+                len(train_pids),
+                len(val_pids),
+                lambda k, out: decode_classification_metric(k, out, n_classes),
+                logger,
+                log_method=lambda row: logger.info("%s", row),
+            )
 
         csv_logger.write()
         logger.info("=" * 80)

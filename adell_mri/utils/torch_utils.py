@@ -157,6 +157,39 @@ class ExponentialMovingAverage(torch.nn.Module):
         self.shadow.load_state_dict(state_dict)
 
 
+def get_checkpoint_metadata(checkpoint: dict) -> dict:
+    """
+    Retrieves the metadata stored in a Lightning checkpoint by
+    ``ModelCheckpointWithMetadata`` (also supports top-level metadata).
+
+    Args:
+        checkpoint (dict): the loaded checkpoint.
+
+    Returns:
+        dict: the checkpoint metadata.
+
+    Raises:
+        ValueError: if no metadata is found in the checkpoint.
+    """
+    metadata = checkpoint.get("metadata")
+    if metadata is None:
+        callbacks = checkpoint.get("callbacks", {})
+        for key, value in callbacks.items():
+            if (
+                "ModelCheckpointWithMetadata" in key
+                and isinstance(value, dict)
+                and "metadata" in value
+            ):
+                metadata = value["metadata"]
+                break
+    if metadata is None:
+        raise ValueError(
+            "No metadata found in the checkpoint. This checkpoint does not "
+            "contain the information required to rebuild its encoder."
+        )
+    return metadata
+
+
 def force_cudnn_initialization():
     """
     Convenience function to initialise CuDNN (and avoid the lazy loading
@@ -168,6 +201,18 @@ def force_cudnn_initialization():
         torch.zeros(s, s, s, s, device=dev),
         torch.zeros(s, s, s, s, device=dev),
     )
+
+
+def ensure_gpu_visibility(device: str | torch.device) -> None:
+    """
+    Hints Lightning/PyTorch that GPUs are visible (PL needs a little hint
+    to detect GPUs).
+
+    Args:
+        device (str | torch.device): device string, e.g. ``cuda:0,1`` or
+            ``cpu``.
+    """
+    torch.ones([1]).to("cuda" if "cuda" in str(device) else "cpu")
 
 
 def meta_tensors_to_tensors(batch: dict) -> dict:

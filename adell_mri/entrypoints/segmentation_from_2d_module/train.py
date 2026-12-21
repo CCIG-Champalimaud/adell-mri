@@ -1,4 +1,3 @@
-import ast
 from copy import deepcopy
 
 import monai
@@ -6,11 +5,12 @@ import numpy as np
 import torch
 from lightning.pytorch import Trainer
 from lightning.pytorch.callbacks import EarlyStopping, RichProgressBar
-from sklearn.model_selection import KFold, train_test_split
+from sklearn.model_selection import train_test_split
 from tqdm import tqdm
 
 from adell_mri.constants import PREFETCH_FACTOR
 from adell_mri.entrypoints.assemble_args import Parser
+from adell_mri.entrypoints.segmentation._utils import if_none_else
 from adell_mri.modules.config_parsing import parse_config_unet
 from adell_mri.modules.layers.adn_fn import get_adn_fn
 from adell_mri.modules.segmentation.pl import MIMUNetPL
@@ -19,6 +19,7 @@ from adell_mri.transform_factory import (
     get_augmentations,
 )
 from adell_mri.utils.dataset import Dataset
+from adell_mri.utils.folds import get_fold_generator
 from adell_mri.utils.generic_utils import (
     collate_last_slice,
     get_loss_param_dict,
@@ -31,14 +32,16 @@ from adell_mri.utils.monai_transforms import (
     RandomSlices,
     SlicesToFirst,
 )
-from adell_mri.utils.parser import parse_ids
-from adell_mri.utils.pl_callbacks import EMACallback, SpectralNorm
+from adell_mri.utils.parser import merge_augment_args
+from adell_mri.utils.pl_callbacks import SpectralNorm
 from adell_mri.utils.pl_utils import (
     get_batch_size_and_steps_per_epoch,
     get_ckpt_callback,
     get_devices,
+    get_ema_callback,
     get_logger,
     log_steps_per_epoch,
+    resolve_n_devices,
     teardown_everything,
 )
 from adell_mri.utils.python_logging import get_logger as get_python_logger
@@ -46,12 +49,6 @@ from adell_mri.utils.samplers import PartiallyRandomSampler, get_train_sampler
 from adell_mri.utils.torch_utils import get_generator_and_rng, get_global_rank
 
 torch.backends.cudnn.benchmark = True
-
-
-def if_none_else(x, obj):
-    if x is None:
-        return obj
-    return x
 
 
 def get_first(*lists):
@@ -167,8 +164,8 @@ def main(arguments):
             intp.append("area")
             intp_resampling_augmentations.append("bilinear")
     non_adc_keys = [k for k in keys if k not in adc_keys]
-    intp.extend(["nearest"] * len(label_keys))
-    intp_resampling_augmentations.extend(["nearest"] * len(label_keys))
+    intp.extend(["nearest"])
+    intp_resampling_augmentations.extend(["nearest"])
     all_keys = [*keys, *label_keys]
     all_keys_t = [*all_keys]
     if args.resize_size is not None:
@@ -197,30 +194,16 @@ def main(arguments):
     if args.batch_size is not None:
         network_config["batch_size"] = args.batch_size
 
-    if args.folds is None:
-        if args.n_folds > 1:
-            fold_generator = KFold(
-                args.n_folds, shuffle=True, random_state=args.seed
-            ).split(all_pids)
-        else:
-            fold_generator = iter(
-                [train_test_split(range(len(all_pids)), test_size=0.2)]
-            )
-    else:
-        args.folds = parse_ids(args.folds)
-        folds = []
-        for fold_idx, val_ids in enumerate(args.folds):
-            train_idxs = [i for i, x in enumerate(all_pids) if x not in val_ids]
-            val_idxs = [i for i, x in enumerate(all_pids) if x in val_ids]
-            if len(train_idxs) == 0:
-                logger.info("No train samples in fold %s", fold_idx)
-                continue
-            if len(val_idxs) == 0:
-                logger.info("No val samples in fold %s", fold_idx)
-                continue
-            folds.append([train_idxs, val_idxs])
-        args.n_folds = len(folds)
-        fold_generator = iter(folds)
+    fold_generator, args.n_folds = get_fold_generator(
+        all_pids,
+        None,
+        args.n_folds,
+        args.folds,
+        args.seed,
+        logger,
+        stratified=False,
+        excluded_ids=None,
+    )
 
     csv_logger = CSVLogger(args.metric_path, not args.resume_from_last)
     for val_fold in range(args.n_folds):
@@ -279,10 +262,9 @@ def main(arguments):
             "t2_keys": t2_keys,
             "random_crop_size": args.random_crop_size,
             "n_crops": args.n_crops,
-        } | (
-            ast.literal_eval(args.augment_args)
-            if args.augment_args is not None
-            else {}
+        }
+        augment_arguments = merge_augment_args(
+            augment_arguments, args.augment_args
         )
         if args.random_crop_size:
             get_all_crops_transform = [
@@ -365,7 +347,7 @@ def main(arguments):
         )
         validation_dataset = monai.data.Dataset(val_list, transforms_val)
 
-        n_devices = len(devices) if isinstance(devices, list) else 1
+        n_devices = resolve_n_devices(devices)
         bs, _, steps_per_epoch = get_batch_size_and_steps_per_epoch(
             network_config["batch_size"],
             n_devices,
@@ -452,15 +434,14 @@ def main(arguments):
             scale=args.loss_scale,
         )
         if "eps" in loss_params and args.precision != "32":
-            if loss_params["eps"] < 1e-4:
-                loss_params["eps"] = 1e-4
+            loss_params["eps"] = max(loss_params["eps"], 1e-4)
 
         nw = args.n_workers // n_devices
 
         def train_loader_call(batch_size=None):
             return monai.data.ThreadDataLoader(
                 dataset=train_dataset,  # noqa: F821
-                batch_size=bs,  # noqa: F821
+                batch_size=bs,
                 num_workers=nw,
                 generator=g,
                 sampler=sampler,
@@ -498,19 +479,9 @@ def main(arguments):
         )
 
         if args.ema_decay is not None:
-            steps_per_epoch_optim = max(
-                1, int(np.ceil(steps_per_epoch / args.accumulate_grad_batches))
-            )
             callbacks.append(
-                EMACallback(
-                    decay=args.ema_decay,
-                    start_steps=int(
-                        args.ema_start_epoch * steps_per_epoch_optim
-                    ),
-                    warmup_steps=int(
-                        args.ema_warmup_epochs * steps_per_epoch_optim
-                    ),
-                    use_ema_weights=True,
+                get_ema_callback(
+                    args, steps_per_epoch, args.accumulate_grad_batches
                 )
             )
 

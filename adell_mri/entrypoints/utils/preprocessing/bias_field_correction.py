@@ -1,5 +1,5 @@
 """
-Simple script to perform bias field correction. In essence it just uses 
+Simple script to perform bias field correction. In essence it just uses
 SimpleITK to do all the heavy lifting.
 """
 

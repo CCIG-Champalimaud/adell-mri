@@ -25,6 +25,8 @@ Images are expected to be normalized to ``[-1, 1]`` (the convention of
 
 from __future__ import annotations
 
+from typing import Any
+
 import numpy as np
 import torch
 from monai.losses import PerceptualLoss
@@ -696,6 +698,41 @@ def compute_memorization_metrics(
         "copy_fraction": copy_fraction,
         "train_coverage": train_coverage,
     }
+
+
+def write_metrics_rows(
+    output_file: Any, results: dict[str, Any], prefix: str = ""
+) -> None:
+    """
+    Writes metric rows to the metrics CSV file.
+
+    Every metric is written once per channel (``{name}_ch{c}``) and once
+    as an average over channels (``{name}_mean``).
+
+    Args:
+        output_file (Any): file object open for writing.
+        results (dict[str, Any]): mapping from metric name to a list of
+            per-channel values (or a scalar).
+        prefix (str, optional): prefix for the metric names. Defaults to
+            "".
+    """
+    for name, values in results.items():
+        if isinstance(values, torch.Tensor):
+            values = values.detach().cpu().item()
+        if isinstance(values, (int, float)):
+            output_file.write(f"{prefix}{name},{values}\n")
+            continue
+        for channel, value in enumerate(values):
+            if isinstance(value, torch.Tensor):
+                value = value.detach().cpu().item()
+            output_file.write(f"{prefix}{name}_ch{channel},{value}\n")
+        finite_values = [
+            v.detach().cpu().item() if isinstance(v, torch.Tensor) else v
+            for v in values
+            if v is not None
+        ]
+        if len(finite_values) > 0:
+            output_file.write(f"{prefix}{name}_mean,{np.mean(finite_values)}\n")
 
 
 class FeatureAccumulator:

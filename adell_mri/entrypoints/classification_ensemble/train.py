@@ -1,45 +1,57 @@
-import ast
-import sys
 from copy import deepcopy
 
 import monai
 import numpy as np
 import torch
-from lightning.pytorch import Trainer
 from lightning.pytorch.callbacks import EarlyStopping, RichProgressBar
-from sklearn.model_selection import StratifiedKFold, train_test_split
 
 from adell_mri.constants import PREFETCH_FACTOR
 from adell_mri.entrypoints.assemble_args import Parser
+from adell_mri.entrypoints.classification._utils import (
+    compute_clinical_feature_moments,
+    configure_loss_fn,
+    resolve_n_classes_and_labels,
+)
 from adell_mri.modules.classification.pl import GenericEnsemblePL
 from adell_mri.modules.config_parsing import (
     parse_config_cat,
     parse_config_ensemble,
     parse_config_unet,
 )
-from adell_mri.modules.losses import OrdinalSigmoidalLoss
 from adell_mri.transform_factory import get_augmentations
 from adell_mri.transform_factory.transforms import ClassificationTransforms
 from adell_mri.utils.dataset import Dataset
+from adell_mri.utils.dataset_filters import ensure_non_empty
+from adell_mri.utils.folds import get_fold_generator
 from adell_mri.utils.generic_utils import safe_collate
 from adell_mri.utils.logging import CSVLogger
 from adell_mri.utils.network_factories import get_classification_network
 from adell_mri.utils.optimizer_factory import optimizer_eps_from_precision
-from adell_mri.utils.parser import get_params, merge_args, parse_ids
-from adell_mri.utils.pl_callbacks import EMACallback, SpectralNorm
+from adell_mri.utils.parser import (
+    merge_augment_args,
+    parse_args_with_params_from,
+    parse_ids,
+)
+from adell_mri.utils.pl_callbacks import SpectralNorm
 from adell_mri.utils.pl_utils import (
+    build_trainer,
+    coerce_metric_value,
     delete_checkpoints,
     get_batch_size_and_steps_per_epoch,
     get_ckpt_callback,
     get_devices,
+    get_ema_callback,
     get_logger,
     log_steps_per_epoch,
+    log_test_metrics,
+    resolve_n_devices,
     teardown_everything,
 )
 from adell_mri.utils.python_logging import get_logger as get_python_logger
 from adell_mri.utils.samplers import get_train_sampler
 from adell_mri.utils.torch_utils import (
     conditional_parameter_freezing,
+    ensure_gpu_visibility,
     get_class_weights,
     get_generator_and_rng,
     load_checkpoint_to_model,
@@ -136,17 +148,12 @@ def main(arguments):
         ]
     )
 
-    args = parser.parse_args(arguments)
-
-    if args.params_from is not None:
-        param_dict = get_params(args.params_from)
-        args = merge_args(args, param_dict, sys.argv[1:])
+    args = parse_args_with_params_from(parser, arguments)
 
     g, rng = get_generator_and_rng(args.seed)
 
     accelerator, devices, strategy = get_devices(args.dev)
-    n_devices = len(devices) if isinstance(devices, list) else devices
-    n_devices = 1 if isinstance(devices, str) else n_devices
+    n_devices = resolve_n_devices(devices)
 
     data_dict = Dataset(args.dataset_json, rng=rng)
 
@@ -173,31 +180,17 @@ def main(arguments):
         filters=[f"{k}!=nan" for k in clinical_feature_keys]
     )
 
-    all_classes = []
-    for k in data_dict:
-        C = data_dict[k][args.label_keys]
-        if isinstance(C, list):
-            C = max(C)
-        all_classes.append(str(C))
-    label_groups = None
-    if args.label_groups is not None:
-        n_classes = len(args.label_groups)
-        label_groups = [
-            label_group.split(",") for label_group in args.label_groups
-        ]
-    elif args.positive_labels is None:
-        n_classes = len(args.possible_labels)
-    else:
-        n_classes = 2
+    n_classes, label_groups, _, all_classes = resolve_n_classes_and_labels(
+        args, data_dict
+    )
 
-    if len(data_dict) == 0:
-        raise Exception(
-            "No data available for training \
-                (dataset={}; keys={}; labels={})".format(
-                args.dataset_json, args.image_keys, args.label_keys
-            )
-        )
-
+    ensure_non_empty(
+        data_dict,
+        "training",
+        args.dataset_json,
+        args.image_keys,
+        labels=args.label_keys,
+    )
     keys = args.image_keys
     adc_keys = args.adc_keys if args.adc_keys is not None else []
     t2_keys = args.t2_keys if args.t2_keys is not None else []
@@ -265,11 +258,8 @@ def main(arguments):
         "image_keys": keys,
         "label_keys": [mask_key] if mask_key is not None else None,
         "data_range": (0.0, 1.0),
-    } | (
-        ast.literal_eval(args.augment_args)
-        if args.augment_args is not None
-        else {}
-    )
+    }
+    augment_arguments = merge_augment_args(augment_arguments, args.augment_args)
 
     transform_factory = ClassificationTransforms(**transform_arguments)
     transforms_train = transform_factory.transforms(
@@ -278,43 +268,16 @@ def main(arguments):
     transforms_train.set_random_state(args.seed)
     transforms_val = transform_factory.transforms()
 
-    if args.folds is None:
-        if args.n_folds > 1:
-            fold_generator = StratifiedKFold(
-                args.n_folds, shuffle=True, random_state=args.seed
-            ).split(all_pids, all_classes)
-        else:
-            fold_generator = iter(
-                [train_test_split(range(len(all_pids)), test_size=0.2)]
-            )
-    else:
-        args.folds = parse_ids(args.folds)
-        folds = []
-        for fold_idx, val_ids in enumerate(args.folds):
-            train_idxs = [i for i, x in enumerate(all_pids) if x not in val_ids]
-            val_idxs = [i for i, x in enumerate(all_pids) if x in val_ids]
-            if len(train_idxs) == 0:
-                python_logger.warning("No train samples in fold %s", fold_idx)
-                continue
-            if len(val_idxs) == 0:
-                python_logger.warning("No val samples in fold %s", fold_idx)
-                continue
-            else:
-                N = len(
-                    [
-                        i
-                        for i in train_idxs
-                        if all_pids[i] not in excluded_ids_from_training_data
-                    ]
-                )
-                python_logger.info(
-                    "Fold {}: {} train samples; {} val samples".format(
-                        fold_idx, N, len(val_idxs)
-                    )
-                )
-            folds.append([train_idxs, val_idxs])
-        args.n_folds = len(folds)
-        fold_generator = iter(folds)
+    fold_generator, args.n_folds = get_fold_generator(
+        all_pids,
+        all_classes,
+        args.n_folds,
+        args.folds,
+        args.seed,
+        python_logger,
+        stratified=True,
+        excluded_ids=excluded_ids_from_training_data,
+    )
 
     csv_logger = CSVLogger(args.metric_path, not args.resume_from_last)
     for val_fold in range(args.n_folds):
@@ -352,19 +315,10 @@ def main(arguments):
         python_logger.info("Train validation set size=%s", len(train_val_pids))
         python_logger.info("Validation set size=%s", len(val_idxs))
 
-        if len(clinical_feature_keys) > 0:
-            clinical_feature_values = [
-                [train_sample[k] for train_sample in train_list]
-                for k in clinical_feature_keys
-            ]
-            clinical_feature_values = np.array(
-                clinical_feature_values, dtype=np.float32
-            )
-            clinical_feature_means = np.mean(clinical_feature_values, axis=1)
-            clinical_feature_stds = np.std(clinical_feature_values, axis=1)
-        else:
-            clinical_feature_means = None
-            clinical_feature_stds = None
+        (
+            clinical_feature_means,
+            clinical_feature_stds,
+        ) = compute_clinical_feature_moments(train_list, clinical_feature_keys)
 
         ckpt_callback, ckpt_path, status = get_ckpt_callback(
             checkpoint_dir=args.checkpoint_dir,
@@ -447,7 +401,7 @@ def main(arguments):
             )
 
         # PL needs a little hint to detect GPUs.
-        torch.ones([1]).to("cuda" if "cuda" in args.dev else "cpu")
+        ensure_gpu_visibility(args.dev)
 
         # get class weights if necessary
         class_weights = get_class_weights(
@@ -468,19 +422,12 @@ def main(arguments):
         python_logger.info(
             "Initializing loss with class_weights: %s", class_weights
         )
-        objective = args.objective
-        if n_classes == 2:
-            ensemble_config["loss_fn"] = torch.nn.BCEWithLogitsLoss(
-                class_weights
-            )
-        elif objective == "ord":
-            ensemble_config["loss_fn"] = OrdinalSigmoidalLoss(
-                n_classes, class_weights
-            )
-        else:
-            ensemble_config["loss_fn"] = torch.nn.CrossEntropyLoss(
-                class_weights
-            )
+        configure_loss_fn(
+            ensemble_config,
+            n_classes,
+            class_weights,
+            objective=args.objective,
+        )
 
         def train_loader_call(augment: bool = True):
             return monai.data.ThreadDataLoader(
@@ -547,7 +494,7 @@ def main(arguments):
                         if args.encoder_checkpoint is None
                         else args.encoder_checkpoint[i]
                     ),
-                    objective=objective,
+                    objective=args.objective,
                     lr_encoder=getattr(args, "lr_encoder", None),
                 )
                 for i, (net_type, network_config) in enumerate(
@@ -624,19 +571,9 @@ def main(arguments):
             callbacks.append(spectral_norm)
 
         if args.ema_decay is not None:
-            steps_per_epoch_optim = max(
-                1, int(np.ceil(steps_per_epoch / args.accumulate_grad_batches))
-            )
             callbacks.append(
-                EMACallback(
-                    decay=args.ema_decay,
-                    start_steps=int(
-                        args.ema_start_epoch * steps_per_epoch_optim
-                    ),
-                    warmup_steps=int(
-                        args.ema_warmup_epochs * steps_per_epoch_optim
-                    ),
-                    use_ema_weights=True,
+                get_ema_callback(
+                    args, steps_per_epoch, args.accumulate_grad_batches
                 )
             )
 
@@ -656,20 +593,17 @@ def main(arguments):
             },
         )
 
-        trainer = Trainer(
-            accelerator=accelerator,
-            devices=devices,
+        trainer = build_trainer(
+            args,
+            accelerator,
+            devices,
+            strategy,
             logger=pl_logger,
             callbacks=callbacks,
-            max_epochs=args.max_epochs,
             enable_checkpointing=ckpt,
-            gradient_clip_val=args.gradient_clip_val,
-            strategy=strategy,
-            accumulate_grad_batches=args.accumulate_grad_batches,
+            steps_per_epoch=steps_per_epoch,
             check_val_every_n_epoch=1,
             deterministic="warn",
-            limit_train_batches=steps_per_epoch,
-            use_distributed_sampler=False,
         )
 
         trainer.fit(
@@ -688,31 +622,30 @@ def main(arguments):
                 weights_only=False,
             )
             test_metrics = test_metrics[0]
-            for k in test_metrics:
-                out = test_metrics[k]
-                try:
-                    value = float(out.detach().numpy())
-                except Exception:
-                    value = float(out)
+
+            def decode_ensemble_metric(k, out):
+                value = coerce_metric_value(out)
                 if n_classes > 2:
-                    k = k.split("_")
-                    if k[-1].isdigit():
-                        k, idx = "_".join(k[:-1]), k[-1]
+                    k_split = k.split("_")
+                    if k_split[-1].isdigit():
+                        k, idx = "_".join(k_split[:-1]), k_split[-1]
                     else:
-                        k, idx = "_".join(k), 0
+                        k, idx = "_".join(k_split), 0
                 else:
                     idx = 0
-                x = {
-                    "metric": k,
-                    "checkpoint": ckpt_key,
-                    "val_fold": val_fold,
-                    "idx": idx,
-                    "value": value,
-                    "n_train": len(train_pids),
-                    "n_val": len(val_pids),
-                }
-                csv_logger.log(x)
-                python_logger.debug(str(x))
+                return [(k, idx, value)]
+
+            log_test_metrics(
+                csv_logger,
+                test_metrics,
+                ckpt_key,
+                val_fold,
+                len(train_pids),
+                len(val_pids),
+                decode_ensemble_metric,
+                python_logger,
+                log_method=lambda row: python_logger.debug(str(row)),
+            )
 
         if args.delete_checkpoints is True:
             delete_checkpoints(trainer)

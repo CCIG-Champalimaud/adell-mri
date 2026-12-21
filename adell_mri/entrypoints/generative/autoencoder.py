@@ -7,18 +7,19 @@ import os
 from typing import Any
 
 import monai
-import numpy as np
 import torch
 from lightning.pytorch import Trainer
 from lightning.pytorch.callbacks import RichProgressBar
 
 from adell_mri.constants import PREFETCH_FACTOR
 from adell_mri.modules.gan.pl.ae import AutoEncoderPL, VariationalAutoEncoderPL
+from adell_mri.modules.generative_metrics import write_metrics_rows
 from adell_mri.utils.generic_utils import safe_collate
-from adell_mri.utils.pl_callbacks import EMACallback, SetSamplerEpoch
+from adell_mri.utils.pl_callbacks import SetSamplerEpoch
 from adell_mri.utils.pl_utils import (
     get_batch_size_and_steps_per_epoch,
     get_ckpt_callback,
+    get_ema_callback,
     log_steps_per_epoch,
 )
 from adell_mri.utils.samplers import get_train_sampler
@@ -434,17 +435,11 @@ def ensure_autoencoder(
         logger_=logger,
     )
     if args.ema_decay is not None:
-        steps_per_epoch_optim = max(
-            1, int(np.ceil(steps_per_epoch / accumulate_grad_batches))
-        )
         callbacks.append(
-            EMACallback(
-                decay=args.ema_decay,
-                start_steps=int(args.ema_start_epoch * steps_per_epoch_optim),
-                warmup_steps=int(
-                    args.ema_warmup_epochs * steps_per_epoch_optim
-                ),
-                use_ema_weights=True,
+            get_ema_callback(
+                args,
+                steps_per_epoch,
+                accumulate_grad_batches,
                 exclude_prefixes=["discriminator"],
             )
         )
@@ -512,10 +507,7 @@ def ensure_autoencoder(
             parsed_config, last_checkpoint, device, logger
         )
         test_metrics = trainer.test(autoencoder, test_loader)[0]
-        for key, value in test_metrics.items():
-            if isinstance(value, torch.Tensor):
-                value = value.detach().cpu().item()
-            output_file.write(f"ae_{key},{value}\n")
+        write_metrics_rows(output_file, test_metrics, prefix="ae_")
     autoencoder = autoencoder.to(device)
     autoencoder.eval()
     return autoencoder, last_checkpoint, True

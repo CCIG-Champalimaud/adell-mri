@@ -1,4 +1,3 @@
-import sys
 from copy import deepcopy
 
 import monai
@@ -8,6 +7,10 @@ from lightning.pytorch import Trainer
 
 from adell_mri.constants import DEFAULT_SEED
 from adell_mri.entrypoints.assemble_args import Parser
+from adell_mri.entrypoints.classification._utils import (
+    decode_test_metric,
+    resolve_n_classes_and_labels,
+)
 from adell_mri.modules.classification.pl import GenericEnsemblePL
 from adell_mri.modules.config_parsing import (
     parse_config_cat,
@@ -17,12 +20,16 @@ from adell_mri.modules.config_parsing import (
 from adell_mri.modules.losses import OrdinalSigmoidalLoss
 from adell_mri.transform_factory.transforms import ClassificationTransforms
 from adell_mri.utils.dataset import Dataset
+from adell_mri.utils.dataset_filters import apply_excluded_ids, ensure_non_empty
 from adell_mri.utils.generic_utils import safe_collate
 from adell_mri.utils.network_factories import get_classification_network
-from adell_mri.utils.parser import get_params, merge_args, parse_ids
-from adell_mri.utils.pl_utils import get_devices
+from adell_mri.utils.parser import parse_args_with_params_from, parse_ids
+from adell_mri.utils.pl_utils import get_devices, resolve_n_devices
 from adell_mri.utils.python_logging import get_logger
-from adell_mri.utils.torch_utils import load_checkpoint_to_model
+from adell_mri.utils.torch_utils import (
+    ensure_gpu_visibility,
+    load_checkpoint_to_model,
+)
 
 
 def main(arguments):
@@ -67,15 +74,10 @@ def main(arguments):
         ]
     )
 
-    args = parser.parse_args(arguments)
-
-    if args.params_from is not None:
-        param_dict = get_params(args.params_from)
-        args = merge_args(args, param_dict, sys.argv[1:])
+    args = parse_args_with_params_from(parser, arguments)
 
     accelerator, devices, strategy = get_devices(args.dev)
-    n_devices = len(devices) if isinstance(devices, list) else devices
-    n_devices = 1 if isinstance(devices, str) else n_devices
+    n_devices = resolve_n_devices(devices)
 
     output_file = open(args.metric_path, "w")
 
@@ -86,12 +88,7 @@ def main(arguments):
     else:
         clinical_feature_keys = args.clinical_feature_keys
 
-    if args.excluded_ids is not None:
-        args.excluded_ids = parse_ids(args.excluded_ids, output_format="list")
-        logger.info("Removing IDs specified in --excluded_ids")
-        prev_len = len(data_dict)
-        data_dict.subsample_dataset(excluded_key_list=args.excluded_ids)
-        logger.info("Removed %s IDs", prev_len - len(data_dict))
+    data_dict = apply_excluded_ids(data_dict, args.excluded_ids, logger)
     presence_keys = args.image_keys + [args.label_keys] + clinical_feature_keys
     if args.mask_key is not None:
         presence_keys.append(args.mask_key)
@@ -109,31 +106,17 @@ def main(arguments):
         data_dict.filter_dictionary(
             filters=[f"{k}!=nan" for k in clinical_feature_keys]
         )
-    all_classes = []
-    for k in data_dict:
-        C = data_dict[k][args.label_keys]
-        if isinstance(C, list):
-            C = max(C)
-        all_classes.append(str(C))
-    label_groups = None
-    if args.label_groups is not None:
-        n_classes = len(args.label_groups)
-        label_groups = [
-            label_group.split(",") for label_group in args.label_groups
-        ]
-    elif args.positive_labels is None:
-        n_classes = len(args.possible_labels)
-    else:
-        n_classes = 2
+    n_classes, label_groups, _, _ = resolve_n_classes_and_labels(
+        args, data_dict
+    )
 
-    if len(data_dict) == 0:
-        raise Exception(
-            "No data available for training \
-                (dataset={}; keys={}; labels={})".format(
-                args.dataset_json, args.image_keys, args.label_keys
-            )
-        )
-
+    ensure_non_empty(
+        data_dict,
+        "training",
+        args.dataset_json,
+        args.image_keys,
+        labels=args.label_keys,
+    )
     keys = args.image_keys
     adc_keys = args.adc_keys if args.adc_keys is not None else []
     adc_keys = [k for k in adc_keys if k in keys]
@@ -214,7 +197,7 @@ def main(arguments):
         )
 
         # PL sometimes needs a little hint to detect GPUs.
-        torch.ones([1]).to("cuda" if "cuda" in args.dev else "cpu")
+        ensure_gpu_visibility(args.dev)
 
         if n_classes == 2:
             ensemble_config["loss_fn"] = torch.nn.BCEWithLogitsLoss()
@@ -307,21 +290,10 @@ def main(arguments):
                 test_loader,
                 weights_only=False,
             )[0]
-            for k in test_metrics:
-                out = test_metrics[k]
-                try:
-                    value = float(out.detach().numpy())
-                except Exception:
-                    value = float(out)
-                if n_classes > 2:
-                    k = k.split("_")
-                    if k[-1].isdigit():
-                        k, idx = "_".join(k[:-1]), k[-1]
-                    else:
-                        k, idx = "_".join(k), 0
-                else:
-                    idx = 0
-                x = "{},{},{},{},{}".format(
-                    k, checkpoint, iteration, idx, value
-                )
-                output_file.write(x + "\n")
+            for k, out in test_metrics.items():
+                for k, idx, value in decode_test_metric(
+                    k, out, n_classes, split_float_outputs=True
+                ):
+                    x = f"{k},{checkpoint},{iteration},{idx},{value}"
+                    output_file.write(x + "\n")
+                    logger.info(x)

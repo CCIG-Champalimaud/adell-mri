@@ -1,5 +1,4 @@
 import json
-import sys
 from pathlib import Path
 
 import monai
@@ -7,6 +6,7 @@ import torch
 from lightning.pytorch import Trainer
 
 from adell_mri.entrypoints.assemble_args import Parser
+from adell_mri.entrypoints.classification.predict_utils import resolve_test_ids
 from adell_mri.modules.classification.pl import (
     AveragingEnsemblePL,
     MultipleInstanceClassifierPL,
@@ -15,15 +15,17 @@ from adell_mri.modules.classification.pl import (
 from adell_mri.modules.config_parsing import parse_config_2d_classifier_3d
 from adell_mri.transform_factory.transforms import ClassificationTransforms
 from adell_mri.utils.dataset import Dataset
+from adell_mri.utils.dataset_filters import ensure_non_empty
 from adell_mri.utils.generic_utils import safe_collate
 from adell_mri.utils.monai_transforms import (
     EinopsRearranged,
     ScaleIntensityAlongDimd,
 )
-from adell_mri.utils.parser import get_params, merge_args, parse_ids
+from adell_mri.utils.parser import parse_args_with_params_from
 from adell_mri.utils.pl_utils import get_devices
 from adell_mri.utils.python_logging import get_logger
 from adell_mri.utils.torch_utils import (
+    ensure_gpu_visibility,
     get_generator_and_rng,
     load_checkpoint_to_model,
 )
@@ -70,11 +72,7 @@ def main(arguments):
         ]
     )
 
-    args = parser.parse_args(arguments)
-
-    if args.params_from is not None:
-        param_dict = get_params(args.params_from)
-        args = merge_args(args, param_dict, sys.argv[1:])
+    args = parse_args_with_params_from(parser, arguments)
 
     g, rng = get_generator_and_rng(args.seed)
 
@@ -109,10 +107,7 @@ def main(arguments):
         strata_key=args.label_keys,
     )
 
-    if args.test_ids is not None:
-        all_test_pids = parse_ids(args.test_ids)
-    else:
-        all_test_pids = [[key for key in data_dict]]
+    all_test_pids = resolve_test_ids(args.test_ids, data_dict)
 
     all_classes = []
     for k in data_dict:
@@ -131,13 +126,13 @@ def main(arguments):
     else:
         n_classes = 2
 
-    if len(data_dict) == 0:
-        raise Exception(
-            "No data available for training (dataset={}; keys={}; labels={})".format(
-                args.dataset_json, args.image_keys, args.label_keys
-            )
-        )
-
+    ensure_non_empty(
+        data_dict,
+        "testing",
+        args.dataset_json,
+        args.image_keys,
+        labels=args.label_keys,
+    )
     keys = args.image_keys
     adc_keys = args.adc_keys if args.adc_keys is not None else []
     adc_keys = [k for k in adc_keys if k in keys]
@@ -195,7 +190,7 @@ def main(arguments):
         )
 
         # PL sometimes needs a little hint to detect GPUs.
-        torch.ones([1]).to("cuda" if "cuda" in args.dev else "cpu")
+        ensure_gpu_visibility(args.dev)
 
         test_loader = monai.data.ThreadDataLoader(
             test_dataset,

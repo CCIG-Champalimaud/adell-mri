@@ -1,5 +1,4 @@
 import json
-import sys
 from pathlib import Path
 
 import monai
@@ -12,6 +11,7 @@ from adell_mri.entrypoints.classification.predict_utils import (
     predict_sample,
     resolve_checkpoint_list,
     resolve_postprocessing,
+    resolve_prediction_ids,
 )
 from adell_mri.modules.classification.pl import (
     MultipleInstanceClassifierPL,
@@ -20,14 +20,16 @@ from adell_mri.modules.classification.pl import (
 from adell_mri.modules.config_parsing import parse_config_2d_classifier_3d
 from adell_mri.transform_factory.transforms import ClassificationTransforms
 from adell_mri.utils.dataset import Dataset
+from adell_mri.utils.dataset_filters import ensure_non_empty
 from adell_mri.utils.monai_transforms import (
     EinopsRearranged,
     ScaleIntensityAlongDimd,
 )
-from adell_mri.utils.parser import get_params, merge_args, parse_ids
+from adell_mri.utils.parser import parse_args_with_params_from, parse_ids
 from adell_mri.utils.prediction_utils import get_ensemble_prediction
 from adell_mri.utils.python_logging import get_logger
 from adell_mri.utils.torch_utils import (
+    ensure_gpu_visibility,
     get_generator_and_rng,
     load_checkpoint_to_model,
 )
@@ -75,19 +77,12 @@ def main(arguments):
         ]
     )
 
-    args = parser.parse_args(arguments)
-
-    if args.params_from is not None:
-        param_dict = get_params(args.params_from)
-        args = merge_args(args, param_dict, sys.argv[1:])
+    args = parse_args_with_params_from(parser, arguments)
 
     g, rng = get_generator_and_rng(args.seed)
 
     data_dict = Dataset(args.dataset_json, rng=rng)
-    if args.prediction_ids:
-        prediction_ids = parse_ids(args.prediction_ids)
-    else:
-        prediction_ids = [[k for k in data_dict]]
+    prediction_ids = resolve_prediction_ids(args.prediction_ids, data_dict)
     if args.excluded_ids is not None:
         excluded_ids = parse_ids(args.excluded_ids, output_format="list")
         a = len(data_dict)
@@ -100,14 +95,7 @@ def main(arguments):
     )
     data_dict.subsample_dataset(subsample_size=args.subsample_size)
 
-    if len(data_dict) == 0:
-        raise Exception(
-            "No data available for training \
-                (dataset={}; keys={})".format(
-                args.dataset_json, args.image_keys
-            )
-        )
-
+    ensure_non_empty(data_dict, "training", args.dataset_json, args.image_keys)
     keys = args.image_keys
     adc_keys = args.adc_keys if args.adc_keys is not None else []
     adc_keys = [k for k in adc_keys if k in keys]
@@ -173,7 +161,7 @@ def main(arguments):
         )
 
         # PL sometimes needs a little hint to detect GPUs.
-        torch.ones([1]).to("cuda" if "cuda" in args.dev else "cpu")
+        ensure_gpu_visibility(args.dev)
 
         checkpoint_list = resolve_checkpoint_list(
             args.checkpoints,
@@ -240,7 +228,7 @@ def main(arguments):
                 for identifier, element in zip(
                     curr_prediction_ids, prediction_dataset
                 ):
-                    pbar.set_description("Predicting {}".format(identifier))
+                    pbar.set_description(f"Predicting {identifier}")
                     output = predict_sample(
                         network,
                         element,

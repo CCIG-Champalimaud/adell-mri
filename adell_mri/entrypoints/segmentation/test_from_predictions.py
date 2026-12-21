@@ -1,10 +1,11 @@
 import json
 import os
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from multiprocessing import Pool, Process, Queue
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 import numpy as np
 import SimpleITK as sitk
@@ -18,6 +19,7 @@ from adell_mri.modules.segmentation.picai_eval.eval import (
     Metrics,
     evaluate_case,
 )
+from adell_mri.utils.generic_utils import make_json_serializable
 from adell_mri.utils.parser import parse_ids
 from adell_mri.utils.python_logging import get_logger
 
@@ -117,26 +119,6 @@ def softmax(x: np.ndarray, axis: int = 0) -> np.ndarray:
     x = np.exp(x)
     x = x / x.sum(axis, keepdims=True)
     return x
-
-
-def coherce_to_serializable(d: dict) -> dict:
-    """
-    Recursive function to convert dictionaries to JSON serializable objects.
-
-    Args:
-        d (dict): dictionary structure.
-
-    Returns:
-        dict: dictionary with no numpy objects.
-    """
-    for k in d:
-        if isinstance(d[k], np.ndarray):
-            d[k] = d[k].tolist()
-        if isinstance(d[k], (np.float32, np.float64, np.int32, np.int64)):
-            d[k] = d[k].tolist()
-        if isinstance(d[k], dict):
-            d[k] = coherce_to_serializable(d[k])
-    return d
 
 
 def draw_legend(image: np.ndarray, cmap: Callable, mix_factor: float):
@@ -823,7 +805,7 @@ def main(arguments):
     for k in all_outputs:
         metric_dict["lesion_results"][k] = all_outputs[k]
 
-    metric_dict = coherce_to_serializable(metric_dict)
+    metric_dict = make_json_serializable(metric_dict)
 
     if args.output_json is not None:
         with open(args.output_json, "w") as o:

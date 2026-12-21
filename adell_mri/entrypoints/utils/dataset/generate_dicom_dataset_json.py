@@ -179,7 +179,7 @@ def main(arguments):
 
     if args.included_ids is not None:
         with open(args.included_ids) as o:
-            included_ids = {x.strip(): "" for x in o.readlines()}
+            included_ids = {x.strip(): "" for x in o}
     else:
         included_ids = None
 

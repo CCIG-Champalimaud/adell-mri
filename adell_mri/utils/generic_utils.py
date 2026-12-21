@@ -307,6 +307,22 @@ def collate_last_slice(X: list[TensorIterable]) -> TensorIterable:
     return output
 
 
+def return_first_not_none(*values: Any) -> Any:
+    """
+    Returns the first non-None value.
+
+    Args:
+        *values (Any): values to check.
+
+    Returns:
+        Any: the first non-None value (None if all values are None).
+    """
+    for value in values:
+        if value is not None:
+            return value
+    return None
+
+
 def safe_collate(X: list[TensorIterable]) -> list[TensorIterable]:
     """
     Similar to the default collate but going only one level deep and
@@ -400,6 +416,8 @@ def make_json_serializable(data_structure: Any) -> Any:
         data_structure = data_structure.squeeze().detach().cpu().numpy()
     if isinstance(data_structure, np.ndarray):
         data_structure = data_structure.tolist()
+    if isinstance(data_structure, np.generic):
+        return data_structure.item()
     if isinstance(data_structure, list):
         for i in range(len(data_structure)):
             data_structure[i] = make_json_serializable(data_structure[i])

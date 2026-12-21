@@ -6,14 +6,15 @@ Consolidates the common prediction logic duplicated across
 and ``classification_mil`` entrypoints.
 """
 
+from collections.abc import Callable
 from copy import deepcopy
 from dataclasses import dataclass, field
-from typing import Any, Callable
+from typing import Any
 
 import torch
 
-from adell_mri.modules.classification.losses import OrdinalSigmoidalLoss
 from adell_mri.utils.generic_utils import make_json_serializable
+from adell_mri.utils.parser import parse_ids
 
 
 def predict_step_with_tta(
@@ -187,6 +188,44 @@ class ClassificationPredictionAccumulator:
         }
 
 
+def resolve_test_ids(
+    test_ids: list[str] | None, data_dict: Any
+) -> list[list[str]]:
+    """
+    Resolves the test ID sets from the CLI (defaults to all data).
+
+    Args:
+        test_ids (list[str] | None): comma-separated test ID sets (or ID
+            files). Defaults to None (all dataset IDs).
+        data_dict (Any): dataset used as the default source of IDs.
+
+    Returns:
+        list[list[str]]: one list of IDs per test iteration.
+    """
+    if test_ids:
+        return parse_ids(test_ids)
+    return [[k for k in data_dict]]
+
+
+def resolve_prediction_ids(
+    prediction_ids: list[str] | None, data_dict: Any
+) -> list[list[str]]:
+    """
+    Resolves the prediction ID sets from the CLI (defaults to all data).
+
+    Args:
+        prediction_ids (list[str] | None): comma-separated prediction ID
+            sets (or ID files). Defaults to None (all dataset IDs).
+        data_dict (Any): dataset used as the default source of IDs.
+
+    Returns:
+        list[list[str]]: one list of IDs per prediction iteration.
+    """
+    if prediction_ids:
+        return parse_ids(prediction_ids)
+    return [[k for k in data_dict]]
+
+
 def resolve_checkpoint_list(
     checkpoints, one_to_one, ensemble, iteration, *, caller_logger
 ):
@@ -218,26 +257,6 @@ def resolve_checkpoint_list(
     if one_to_one and ensemble is None:
         return [checkpoints[iteration]]
     return checkpoints
-
-
-def configure_loss_fn(config, n_classes, objective="cat"):
-    """
-    Assign a loss function to a network or ensemble config dict.
-
-    The loss is stored in-place under ``config["loss_fn"]``.
-
-    Args:
-        config (dict): Network or ensemble configuration. Mutated in-place.
-        n_classes (int): Number of output classes.
-        objective (str, optional): Classification objective (``"cat"`` or
-            ``"ord"``). Defaults to ``"cat"``.
-    """
-    if n_classes == 2:
-        config["loss_fn"] = torch.nn.BCEWithLogitsLoss()
-    elif objective == "ord":
-        config["loss_fn"] = OrdinalSigmoidalLoss(n_classes=n_classes)
-    else:
-        config["loss_fn"] = torch.nn.CrossEntropyLoss()
 
 
 def resolve_postprocessing(

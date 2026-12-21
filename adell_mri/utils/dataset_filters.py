@@ -4,12 +4,73 @@ Functions for dataset filtering.
 
 import os
 from copy import deepcopy
-from typing import List
+from typing import Any, List
 
 from adell_mri.custom_types import DatasetDict
+from adell_mri.utils.parser import parse_ids
 from adell_mri.utils.python_logging import get_logger
 
 logger = get_logger(__name__)
+
+
+def ensure_non_empty(
+    data_dict: DatasetDict,
+    task: str,
+    dataset_json: str,
+    keys: list[str],
+    labels: list[str] | str | None = None,
+) -> None:
+    """
+    Raises an error if a filtered dataset is empty.
+
+    Args:
+        data_dict (DatasetDict): filtered dataset dictionary.
+        task (str): task description used in the error message (e.g.
+            "training", "testing", "prediction").
+        dataset_json (str): path to the dataset JSON.
+        keys (list[str]): keys used to filter the dataset.
+        labels (list[str] | str | None, optional): label keys used to
+            filter the dataset. Defaults to None.
+
+    Raises:
+        Exception: if the dataset is empty.
+    """
+    if len(data_dict) == 0:
+        message = (
+            f"No data available for {task} (dataset={dataset_json}; "
+            f"keys={keys}"
+        )
+        if labels is not None:
+            message += f"; labels={labels}"
+        message += ")"
+        raise Exception(message)
+
+
+def apply_excluded_ids(
+    data_dict: DatasetDict,
+    excluded_ids: list[str] | str | None,
+    logger: Any,
+) -> DatasetDict:
+    """
+    Removes IDs specified in ``--excluded_ids`` from a dataset.
+
+    Args:
+        data_dict (DatasetDict): dataset dictionary.
+        excluded_ids (list[str] | str | None): comma-separated IDs (or
+            ID files) to exclude. Defaults to None (no-op).
+        logger (Any): python logger.
+
+    Returns:
+        DatasetDict: the dataset without the excluded IDs.
+    """
+    if excluded_ids is None:
+        return data_dict
+    excluded_ids = parse_ids(excluded_ids, output_format="list")
+    logger.info("Removing IDs specified in --excluded_ids")
+    prev_len = len(data_dict)
+    data_dict.subsample_dataset(excluded_key_list=excluded_ids)
+    logger.info("Removed %s IDs", prev_len - len(data_dict))
+    return data_dict
 
 
 def fill_missing_with_value(D: DatasetDict, filters: List[str]) -> DatasetDict:

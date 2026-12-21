@@ -1,5 +1,4 @@
 import json
-import sys
 from copy import deepcopy
 from pathlib import Path
 
@@ -9,12 +8,13 @@ from tqdm import tqdm
 
 from adell_mri.constants import DEFAULT_SEED
 from adell_mri.entrypoints.assemble_args import Parser
+from adell_mri.entrypoints.classification._utils import configure_loss_fn
 from adell_mri.entrypoints.classification.predict_utils import (
     ClassificationPredictionAccumulator,
-    configure_loss_fn,
     predict_sample,
     resolve_checkpoint_list,
     resolve_postprocessing,
+    resolve_prediction_ids,
 )
 from adell_mri.modules.classification.pl import GenericEnsemblePL
 from adell_mri.modules.config_parsing import (
@@ -24,10 +24,14 @@ from adell_mri.modules.config_parsing import (
 )
 from adell_mri.transform_factory.transforms import ClassificationTransforms
 from adell_mri.utils.dataset import Dataset
+from adell_mri.utils.dataset_filters import apply_excluded_ids, ensure_non_empty
 from adell_mri.utils.network_factories import get_classification_network
-from adell_mri.utils.parser import get_params, merge_args, parse_ids
+from adell_mri.utils.parser import parse_args_with_params_from
 from adell_mri.utils.python_logging import get_logger
-from adell_mri.utils.torch_utils import load_checkpoint_to_model
+from adell_mri.utils.torch_utils import (
+    ensure_gpu_visibility,
+    load_checkpoint_to_model,
+)
 
 logger = get_logger(__name__)
 
@@ -71,11 +75,7 @@ def main(arguments):
         ]
     )
 
-    args = parser.parse_args(arguments)
-
-    if args.params_from is not None:
-        param_dict = get_params(args.params_from)
-        args = merge_args(args, param_dict, sys.argv[1:])
+    args = parse_args_with_params_from(parser, arguments)
 
     data_dict = Dataset(args.dataset_json)
 
@@ -84,12 +84,7 @@ def main(arguments):
     else:
         clinical_feature_keys = args.clinical_feature_keys
 
-    if args.excluded_ids is not None:
-        args.excluded_ids = parse_ids(args.excluded_ids, output_format="list")
-        logger.info("Removing IDs specified in --excluded_ids")
-        prev_len = len(data_dict)
-        data_dict.subsample_dataset(excluded_key_list=args.excluded_ids)
-        logger.info("Removed %s IDs", prev_len - len(data_dict))
+    data_dict = apply_excluded_ids(data_dict, args.excluded_ids, logger)
     presence_keys = args.image_keys + clinical_feature_keys
     if args.mask_key is not None:
         presence_keys.append(args.mask_key)
@@ -105,14 +100,13 @@ def main(arguments):
             filters=[f"{k}!=nan" for k in clinical_feature_keys]
         )
 
-    if len(data_dict) == 0:
-        raise Exception(
-            "No data available for training \
-                (dataset={}; keys={}; labels={})".format(
-                args.dataset_json, args.image_keys, args.label_keys
-            )
-        )
-
+    ensure_non_empty(
+        data_dict,
+        "training",
+        args.dataset_json,
+        args.image_keys,
+        labels=args.label_keys,
+    )
     keys = args.image_keys
     adc_keys = args.adc_keys if args.adc_keys is not None else []
     adc_keys = [k for k in adc_keys if k in keys]
@@ -175,10 +169,7 @@ def main(arguments):
     )
 
     global_output = []
-    if args.prediction_ids:
-        prediction_ids = parse_ids(args.prediction_ids, "list")
-    else:
-        prediction_ids = [[k for k in data_dict]]
+    prediction_ids = resolve_prediction_ids(args.prediction_ids, data_dict)
     for iteration in range(len(prediction_ids)):
         curr_prediction_ids = [
             pid for pid in prediction_ids[iteration] if pid in data_dict
@@ -193,7 +184,7 @@ def main(arguments):
         )
 
         # PL sometimes needs a little hint to detect GPUs.
-        torch.ones([1]).to("cuda" if "cuda" in args.dev else "cpu")
+        ensure_gpu_visibility(args.dev)
 
         configure_loss_fn(
             ensemble_config,
@@ -284,7 +275,7 @@ def main(arguments):
                 for identifier, element in zip(
                     curr_prediction_ids, prediction_dataset
                 ):
-                    pbar.set_description("Predicting {}".format(identifier))
+                    pbar.set_description(f"Predicting {identifier}")
                     output = predict_sample(
                         ensemble,
                         element,

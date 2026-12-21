@@ -1,9 +1,7 @@
-import sys
 from copy import deepcopy
 
 import monai
 import numpy as np
-import torch
 from lightning.pytorch import Trainer
 
 from adell_mri.entrypoints.assemble_args import Parser
@@ -11,20 +9,24 @@ from adell_mri.entrypoints.classification._utils import (
     configure_loss_fn,
     create_classification_network,
     create_transform_arguments,
+    decode_test_metric,
     extract_confounder_info,
     resolve_n_classes_and_labels,
     use_deconfounding,
+    write_bootstrap_auc_rows,
 )
+from adell_mri.entrypoints.classification.predict_utils import resolve_test_ids
 from adell_mri.modules.classification.pl import AveragingEnsemblePL
 from adell_mri.modules.config_parsing import parse_config_cat, parse_config_unet
 from adell_mri.transform_factory.transforms import ClassificationTransforms
-from adell_mri.utils.bootstrap_metrics import bootstrap_metric
 from adell_mri.utils.dataset import Dataset
+from adell_mri.utils.dataset_filters import ensure_non_empty
 from adell_mri.utils.generic_utils import safe_collate
-from adell_mri.utils.parser import get_params, merge_args, parse_ids
+from adell_mri.utils.parser import parse_args_with_params_from
 from adell_mri.utils.pl_utils import get_devices
 from adell_mri.utils.python_logging import get_logger
 from adell_mri.utils.torch_utils import (
+    ensure_gpu_visibility,
     get_generator_and_rng,
     load_checkpoint_to_model,
 )
@@ -79,11 +81,7 @@ def main(arguments):
         ]
     )
 
-    args = parser.parse_args(arguments)
-
-    if args.params_from is not None:
-        param_dict = get_params(args.params_from)
-        args = merge_args(args, param_dict, sys.argv[1:])
+    args = parse_args_with_params_from(parser, arguments)
 
     _g, rng = get_generator_and_rng(args.seed)
 
@@ -127,14 +125,13 @@ def main(arguments):
         args, data_dict
     )
 
-    if len(data_dict) == 0:
-        raise Exception(
-            "No data available for testing "
-            "(dataset={}; keys={}; labels={})".format(
-                args.dataset_json, args.image_keys, args.label_keys
-            )
-        )
-
+    ensure_non_empty(
+        data_dict,
+        "testing",
+        args.dataset_json,
+        args.image_keys,
+        labels=args.label_keys,
+    )
     keys = args.image_keys
     adc_keys = args.adc_keys if args.adc_keys is not None else []
     mask_key = args.mask_key
@@ -160,8 +157,9 @@ def main(arguments):
     if "batch_size" not in network_config:
         network_config["batch_size"] = 1
 
-    if network_config["batch_size"] > len(data_dict):
-        network_config["batch_size"] = len(data_dict)
+    network_config["batch_size"] = min(
+        network_config["batch_size"], len(data_dict)
+    )
 
     all_pids = [k for k in data_dict]
 
@@ -180,10 +178,7 @@ def main(arguments):
     ).transforms()
     transforms_val.set_random_state(args.seed)
 
-    if args.test_ids is not None:
-        all_test_ids = parse_ids(args.test_ids)
-    else:
-        all_test_ids = [all_pids]
+    all_test_ids = resolve_test_ids(args.test_ids, data_dict)
     for iteration in range(len(all_test_ids)):
         test_ids = all_test_ids[iteration]
         test_list = [data_dict[pid] for pid in test_ids if pid in data_dict]
@@ -204,7 +199,7 @@ def main(arguments):
             cache_rate=args.cache_rate,
         )
 
-        torch.ones([1]).to("cuda" if "cuda" in args.dev else "cpu")
+        ensure_gpu_visibility(args.dev)
 
         configure_loss_fn(
             network_config,
@@ -271,67 +266,18 @@ def main(arguments):
                     test_loader,
                     weights_only=False,
                 )[0]
-                for k in test_metrics:
-                    out = test_metrics[k]
-                    if isinstance(out, float) or n_classes <= 2:
-                        try:
-                            value = float(out.detach().numpy())
-                        except Exception:
-                            value = float(out)
-                        idx = 0
-                    else:
-                        if n_classes > 2:
-                            k_split = k.split("_")
-                            if k_split[-1].isdigit():
-                                k, idx = (
-                                    "_".join(k_split[:-1]),
-                                    k_split[-1],
-                                )
-                            else:
-                                k, idx = "_".join(k_split), 0
-                        else:
-                            idx = 0
-                        try:
-                            value = float(out.detach().numpy())
-                        except Exception:
-                            value = float(out)
-                    x = "{},{},{},{},{}".format(
-                        k, checkpoint, iteration, idx, value
-                    )
-                    output_file.write(x + "\n")
-                    logger.info(x)
-                if "T_AUC" in network.test_metrics:
-                    mean, (upper, lower) = bootstrap_metric(
-                        network.test_metrics["T_AUC"], 100, 0.5
-                    )
-                    for idx, (m, u, low) in enumerate(zip(mean, upper, lower)):
-                        x = "{},{},{},{},{}".format(
-                            "T_AUC_mean",
-                            checkpoint,
-                            iteration,
-                            idx,
-                            m,
-                        )
+                for k, out in test_metrics.items():
+                    for k, idx, value in decode_test_metric(k, out, n_classes):
+                        x = f"{k},{checkpoint},{iteration},{idx},{value}"
                         output_file.write(x + "\n")
                         logger.info(x)
-                        x = "{},{},{},{},{}".format(
-                            "T_AUC_lower",
-                            checkpoint,
-                            iteration,
-                            idx,
-                            u,
-                        )
-                        output_file.write(x + "\n")
-                        logger.info(x)
-                        x = "{},{},{},{},{}".format(
-                            "T_AUC_upper",
-                            checkpoint,
-                            iteration,
-                            idx,
-                            low,
-                        )
-                        output_file.write(x + "\n")
-                        logger.info(x)
+                write_bootstrap_auc_rows(
+                    output_file,
+                    network.test_metrics,
+                    checkpoint,
+                    iteration,
+                    logger,
+                )
 
         else:
             ensemble_network = AveragingEnsemblePL(
@@ -346,55 +292,20 @@ def main(arguments):
                 test_loader,
                 weights_only=False,
             )[0]
-            for k in test_metrics:
-                out = test_metrics[k]
-                try:
-                    value = float(out.detach().numpy())
-                except Exception:
-                    value = float(out)
-                if n_classes > 2:
-                    k_split = k.split("_")
-                    if k_split[-1].isdigit():
-                        k, idx = (
-                            "_".join(k_split[:-1]),
-                            k_split[-1],
-                        )
-                    else:
-                        k, idx = "_".join(k_split), 0
-                else:
-                    idx = 0
-                x = "{},{},{},{},{}".format(
-                    k, "ensemble", iteration, idx, value
-                )
-                output_file.write(x + "\n")
-                logger.info(x)
-            if "T_AUC" in ensemble_network.test_metrics:
-                mean, (upper, lower) = bootstrap_metric(
-                    ensemble_network.test_metrics["T_AUC"],
-                    samples=10000,
-                    sample_size=0.5,
-                )
-                for idx, (m, u, l) in enumerate(zip(mean, upper, lower)):
+            for k, out in test_metrics.items():
+                for k, idx, value in decode_test_metric(
+                    k, out, n_classes, split_float_outputs=True
+                ):
                     x = "{},{},{},{},{}".format(
-                        "T_AUC_mean", "ensemble", iteration, idx, m
+                        k, "ensemble", iteration, idx, value
                     )
                     output_file.write(x + "\n")
                     logger.info(x)
-                    x = "{},{},{},{},{}".format(
-                        "T_AUC_lower",
-                        "ensemble",
-                        iteration,
-                        idx,
-                        u,
-                    )
-                    output_file.write(x + "\n")
-                    logger.info(x)
-                    x = "{},{},{},{},{}".format(
-                        "T_AUC_upper",
-                        "ensemble",
-                        iteration,
-                        idx,
-                        l,
-                    )
-                    output_file.write(x + "\n")
-                    logger.info(x)
+            write_bootstrap_auc_rows(
+                output_file,
+                ensemble_network.test_metrics,
+                "ensemble",
+                iteration,
+                logger,
+                samples=10000,
+            )

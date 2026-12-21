@@ -14,7 +14,10 @@ from lightning.pytorch import Trainer
 from lightning.pytorch.callbacks.model_checkpoint import ModelCheckpoint
 from lightning.pytorch.loggers import Logger
 
-from adell_mri.utils.pl_callbacks import ModelCheckpointWithMetadata
+from adell_mri.utils.pl_callbacks import (
+    EMACallback,
+    ModelCheckpointWithMetadata,
+)
 from adell_mri.utils.python_logging import get_logger
 
 logger = get_logger(__name__)
@@ -645,6 +648,232 @@ def get_pl_logger(
 
 
 get_logger = get_pl_logger
+
+
+def coerce_metric_value(out: Any) -> float:
+    """
+    Coerces a Lightning metric output to a float.
+
+    Args:
+        out (Any): metric output (tensor, float or array-like).
+
+    Returns:
+        float: the metric value.
+
+    Raises:
+        ValueError: if the metric cannot be converted.
+    """
+    try:
+        return float(out.detach().numpy())
+    except Exception:
+        return float(out)
+
+
+def decode_classification_metric(
+    metric_name: str,
+    out: Any,
+    n_classes: int,
+    objective: str | None = None,
+) -> list[tuple[str, int, float]]:
+    """
+    Decodes a classification metric output into per-index rows.
+
+    Binary classification and ordinal objectives yield a single scalar
+    value; multi-class outputs are split into one row per class index.
+
+    Args:
+        metric_name (str): metric name.
+        out (Any): metric output (tensor or float).
+        n_classes (int): number of classes.
+        objective (str | None, optional): classification objective
+            (``"cat"`` or ``"ord"``). Defaults to None.
+
+    Returns:
+        list[tuple[str, int, float]]: ``(metric_name, class_index, value)``
+            tuples.
+    """
+    if n_classes == 2 or objective == "ord":
+        return [(metric_name, 0, coerce_metric_value(out))]
+    if isinstance(out, float):
+        out = [out]
+    return [(metric_name, i, v) for i, v in enumerate(out)]
+
+
+def log_test_metrics(
+    csv_logger: Any,
+    test_metrics: dict,
+    ckpt_key: str,
+    val_fold: int | None,
+    n_train: int,
+    n_val: int,
+    decode: Any,
+    logger: Any,
+    log_method: Any = None,
+) -> None:
+    """
+    Logs test metrics from a Lightning ``trainer.test`` run to a CSV
+    logger.
+
+    Args:
+        csv_logger (Any): CSV logger with a ``log`` method.
+        test_metrics (dict): metrics as returned by ``trainer.test``.
+        ckpt_key (str): checkpoint key ("last" or "best").
+        val_fold (int | None): validation fold index.
+        n_train (int): number of training samples.
+        n_val (int): number of validation samples.
+        decode (Any): callable mapping ``(metric_name, output)`` to a list
+            of ``(metric_name, index, value)`` tuples.
+        logger (Any): python logger.
+        log_method (Any, optional): callable used to log each row.
+            Defaults to None (``logger.info``).
+    """
+    if log_method is None:
+        log_method = logger.info
+    for metric_name, out in test_metrics.items():
+        for metric, index, value in decode(metric_name, out):
+            row = {
+                "metric": metric,
+                "checkpoint": ckpt_key,
+                "val_fold": val_fold,
+                "idx": index,
+                "value": value,
+                "n_train": n_train,
+                "n_val": n_val,
+            }
+            csv_logger.log(row)
+            log_method(row)
+
+
+def get_ema_callback(
+    args: Any,
+    steps_per_epoch: int,
+    accumulate_grad_batches: int = 1,
+    use_ceiling: bool = True,
+    exclude_prefixes: list[str] | None = None,
+) -> EMACallback:
+    """
+    Builds the exponential moving average callback.
+
+    The number of optimizer steps per epoch is computed from
+    ``steps_per_epoch`` and the gradient accumulation factor.
+
+    Args:
+        args (Any): parsed CLI arguments (requires ``ema_decay``,
+            ``ema_start_epoch`` and ``ema_warmup_epochs``).
+        steps_per_epoch (int): number of steps per epoch.
+        accumulate_grad_batches (int, optional): gradient accumulation
+            factor. Defaults to 1.
+        use_ceiling (bool, optional): rounds the optimizer steps per epoch
+            up instead of down. Defaults to True.
+        exclude_prefixes (list[str] | None, optional): parameter name
+            prefixes excluded from the moving average. Defaults to None.
+
+    Returns:
+        EMACallback: the configured callback.
+    """
+    if use_ceiling:
+        steps_per_epoch_optim = max(
+            1, int(np.ceil(steps_per_epoch / accumulate_grad_batches))
+        )
+    else:
+        steps_per_epoch_optim = max(
+            1, steps_per_epoch // accumulate_grad_batches
+        )
+    return EMACallback(
+        decay=args.ema_decay,
+        start_steps=int(args.ema_start_epoch * steps_per_epoch_optim),
+        warmup_steps=int(args.ema_warmup_epochs * steps_per_epoch_optim),
+        use_ema_weights=True,
+        exclude_prefixes=exclude_prefixes,
+    )
+
+
+def build_trainer(
+    args: Any,
+    accelerator: str,
+    devices: Any,
+    strategy: str | None,
+    logger: Logger | None = None,
+    callbacks: list | None = None,
+    enable_checkpointing: bool = False,
+    steps_per_epoch: int | None = None,
+    precision: str | None = None,
+    check_val_every_n_epoch: int | None = None,
+    deterministic: str | None = None,
+    extra_kwargs: dict | None = None,
+) -> Trainer:
+    """
+    Builds a Lightning trainer from the common CLI arguments.
+
+    Args:
+        args (Any): parsed CLI arguments (requires ``max_epochs``,
+            ``gradient_clip_val`` and ``accumulate_grad_batches``).
+        accelerator (str): accelerator ("cpu" or "gpu").
+        devices (Any): devices as returned by :func:`get_devices`.
+        strategy (str | None): parallelization strategy.
+        logger (Logger | None, optional): Lightning logger. Defaults to
+            None.
+        callbacks (list | None, optional): trainer callbacks. Defaults to
+            None.
+        enable_checkpointing (bool, optional): whether checkpointing is
+            enabled. Defaults to False.
+        steps_per_epoch (int | None, optional): number of steps per epoch
+            (``limit_train_batches``). Defaults to None.
+        precision (str | None, optional): floating point precision.
+            Defaults to None (Lightning default).
+        check_val_every_n_epoch (int | None, optional): validation check
+            frequency. Defaults to None (Lightning default).
+        deterministic (str | None, optional): deterministic mode.
+            Defaults to None (Lightning default).
+        extra_kwargs (dict | None, optional): additional trainer keyword
+            arguments. Defaults to None.
+
+    Returns:
+        Trainer: the configured trainer.
+    """
+    kwargs = {
+        "accelerator": accelerator,
+        "devices": devices,
+        "logger": logger,
+        "callbacks": callbacks if callbacks is not None else [],
+        "max_epochs": args.max_epochs,
+        "enable_checkpointing": enable_checkpointing,
+        "gradient_clip_val": args.gradient_clip_val,
+        "strategy": strategy,
+        "accumulate_grad_batches": args.accumulate_grad_batches,
+        "limit_train_batches": steps_per_epoch,
+        "use_distributed_sampler": False,
+    }
+    if precision is not None:
+        kwargs["precision"] = precision
+    if check_val_every_n_epoch is not None:
+        kwargs["check_val_every_n_epoch"] = check_val_every_n_epoch
+    if deterministic is not None:
+        kwargs["deterministic"] = deterministic
+    if extra_kwargs:
+        kwargs.update(extra_kwargs)
+    return Trainer(**kwargs)
+
+
+def resolve_n_devices(
+    devices: list[int] | int | str,
+) -> int:
+    """
+    Resolves the number of devices from a ``get_devices`` output.
+
+    Args:
+        devices (list[int] | int | str): devices as returned by
+            :func:`get_devices` (a list of device IDs, a single device
+            index or ``"auto"``).
+
+    Returns:
+        int: number of devices (1 for ``"auto"``).
+    """
+    if isinstance(devices, list):
+        return len(devices)
+    if isinstance(devices, int):
+        return devices
+    return 1
 
 
 def get_devices(

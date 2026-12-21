@@ -1,10 +1,11 @@
 """
-Set of functions to make argparse compatible with YAML config files. In 
+Set of functions to make argparse compatible with YAML config files. In
 essence, these functions replace arguments in a given argparse.Namespace using
 a given YAML configuration file.
 """
 
 import argparse
+import ast
 import importlib
 import json
 import os
@@ -98,6 +99,30 @@ def get_params(path: str) -> Dict[str, Any]:
     return params
 
 
+def parse_args_with_params_from(
+    parser: argparse.ArgumentParser, arguments: list[str] | None = None
+) -> argparse.Namespace:
+    """
+    Parses CLI arguments and merges parameters from ``--params_from``.
+
+    The merge priority is: default arguments < ``--params_from`` values <
+    command line arguments.
+
+    Args:
+        parser (argparse.ArgumentParser): configured argument parser.
+        arguments (list[str], optional): CLI arguments. Defaults to None
+            (``sys.argv[1:]``).
+
+    Returns:
+        argparse.Namespace: parsed and merged arguments.
+    """
+    args = parser.parse_args(arguments)
+    if args.params_from is not None:
+        param_dict = get_params(args.params_from)
+        args = merge_args(args, param_dict, sys.argv[1:])
+    return args
+
+
 def merge_args(
     args: argparse.Namespace,
     param_dict: Dict[str, Any],
@@ -133,6 +158,29 @@ def merge_args(
         else:
             raise KeyError("{} is not an ArgumentParser argument".format(k))
     return args
+
+
+def merge_augment_args(
+    augmentation_arguments: dict, augment_args: str | None
+) -> dict:
+    """
+    Merges CLI augmentation arguments into an augmentation argument dict.
+
+    Args:
+        augmentation_arguments (dict): base augmentation arguments.
+        augment_args (str | None): Python dict literal (parsed with
+            ``ast.literal_eval``) with augmentation argument overrides.
+            Defaults to None (no overrides).
+
+    Returns:
+        dict: the merged augmentation arguments.
+
+    Raises:
+        ValueError: if ``augment_args`` is not a valid Python dict literal.
+    """
+    if augment_args is None:
+        return augmentation_arguments
+    return augmentation_arguments | ast.literal_eval(augment_args)
 
 
 def compose(

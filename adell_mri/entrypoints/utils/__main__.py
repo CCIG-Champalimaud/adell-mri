@@ -39,13 +39,12 @@ def print_supported_modes(supported_modes: dict[str, str], print_help=True):
     print("\n\tSupported modes:")
     for mode in supported_modes:
         if print_help is True:
-            desc = getattr(
+            desc = (
                 importlib.import_module(
                     supported_modes[mode],
                     package="adell_mri.entrypoints.utils",
-                ),
-                "desc",
-            )
+                )
+            ).desc
             desc = re.sub("[ ]+", " ", desc)
             print(f"\t\t{mode} - {desc}")
         else:
@@ -63,36 +62,31 @@ def test_import_supported_modes(supported_modes: dict[str, str]):
             ),
             "main",
         )
-        desc = getattr(
+        desc = (
             importlib.import_module(
                 supported_modes[mode],
                 package="adell_mri.entrypoints.utils",
-            ),
-            "desc",
-        )
+            )
+        ).desc
         desc = re.sub("[ ]+", " ", desc)
 
         print(f"\t\t\t{desc}")
 
 
 def main(arguments):
-    if len(arguments) == 0:
-        print_supported_modes(supported_modes)
-
-    elif arguments[0] == "help":
+    if len(arguments) == 0 or arguments[0] == "help":
         print_supported_modes(supported_modes)
 
     elif arguments[0] == "test":
         test_import_supported_modes(supported_modes)
 
     elif arguments[0] in supported_modes:
-        main = getattr(
+        main = (
             importlib.import_module(
                 supported_modes[arguments[0]],
                 package="adell_mri.entrypoints.utils",
-            ),
-            "main",
-        )
+            )
+        ).main
         main(arguments[1:])
 
     else:

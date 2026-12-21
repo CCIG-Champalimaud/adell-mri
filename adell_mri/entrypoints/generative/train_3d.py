@@ -1,15 +1,16 @@
-import ast
 import sys
 
 import monai
 import numpy as np
 import torch
-from lightning.pytorch import Trainer
 from lightning.pytorch.callbacks import RichProgressBar
 from sklearn.model_selection import GroupShuffleSplit, train_test_split
 
 from adell_mri.constants import PREFETCH_FACTOR
 from adell_mri.entrypoints.assemble_args import Parser
+from adell_mri.entrypoints.generative._model_loading import (
+    get_conditional_specification,
+)
 from adell_mri.entrypoints.generative.autoencoder import (
     attach_autoencoder,
     ensure_autoencoder,
@@ -17,47 +18,50 @@ from adell_mri.entrypoints.generative.autoencoder import (
 )
 from adell_mri.modules.config_parsing import parse_config_ae, parse_config_gan
 from adell_mri.modules.diffusion.recipes import DDPM_RECIPE, LDM_RECIPE
+from adell_mri.modules.generative_metrics import write_metrics_rows
 from adell_mri.transform_factory import GenerationTransforms, get_augmentations
 from adell_mri.utils.dataset import Dataset
-from adell_mri.utils.generic_utils import collate_last_slice, safe_collate
+from adell_mri.utils.dataset_filters import ensure_non_empty
+from adell_mri.utils.generic_utils import (
+    collate_last_slice,
+    return_first_not_none,
+    safe_collate,
+)
 from adell_mri.utils.monai_transforms import RandomSlices
 from adell_mri.utils.network_factories import (
     get_gan_network,
     get_generative_network,
 )
 from adell_mri.utils.optimizer_factory import optimizer_eps_from_precision
-from adell_mri.utils.parser import compose, get_params, merge_args
+from adell_mri.utils.parser import (
+    compose,
+    merge_augment_args,
+    parse_args_with_params_from,
+)
 from adell_mri.utils.pl_callbacks import (
-    EMACallback,
     LogImageFromDiffusionProcess,
     LogImageFromGAN,
     SetSamplerEpoch,
     SpectralNorm,
 )
 from adell_mri.utils.pl_utils import (
+    build_trainer,
     get_batch_size_and_steps_per_epoch,
     get_ckpt_callback,
     get_devices,
+    get_ema_callback,
     get_logger,
     log_steps_per_epoch,
+    resolve_n_devices,
 )
 from adell_mri.utils.python_logging import get_logger as get_python_logger
 from adell_mri.utils.samplers import get_train_sampler
 from adell_mri.utils.torch_utils import (
     conditional_parameter_freezing,
+    ensure_gpu_visibility,
     get_generator_and_rng,
     load_checkpoint_to_model,
 )
-
-
-def get_conditional_specification(d: dict, cond_key: str):
-    possible_values = []
-    for k in d:
-        if cond_key in d[k]:
-            v = d[k][cond_key]
-            if v not in possible_values:
-                possible_values.append(d[k][cond_key])
-    return sorted(possible_values)
 
 
 def split_records(
@@ -107,12 +111,6 @@ def get_mean_and_std(d: dict, regression_keys: list[str]):
     means = [np.mean(values[k]) for k in values]
     stds = [np.std(values[k]) for k in values]
     return means, stds
-
-
-def return_first_not_none(*size_list):
-    for size in size_list:
-        if size is not None:
-            return size
 
 
 def main(arguments):
@@ -187,16 +185,12 @@ def main(arguments):
         ]
     )
 
-    args = parser.parse_args(arguments)
-
-    if args.params_from is not None:
-        param_dict = get_params(args.params_from)
-        args = merge_args(args, param_dict, sys.argv[1:])
+    args = parse_args_with_params_from(parser, arguments)
 
     g, rng = get_generator_and_rng(args.seed)
 
     accelerator, devices, strategy = get_devices(args.dev)
-    n_devices = len(devices) if isinstance(devices, list) else 1
+    n_devices = resolve_n_devices(devices)
     if n_devices > 1 and args.model_type in ["ae", "ldm"]:
         strategy = "ddp_find_unused_parameters_true"
 
@@ -212,7 +206,7 @@ def main(arguments):
     with_conditioning = False
     if args.cat_condition_keys is not None:
         categorical_specification = [
-            get_conditional_specification(data_dict, k)
+            get_conditional_specification(data_dict, k, sort=True)
             for k in args.cat_condition_keys
         ]
         presence_keys.extend(args.cat_condition_keys)
@@ -238,14 +232,7 @@ def main(arguments):
     if args.cat_condition_keys:
         data_dict.apply(str, to_keys=args.cat_condition_keys)
 
-    if len(data_dict) == 0:
-        raise Exception(
-            "No data available for training \
-                (dataset={}; keys={})".format(
-                args.dataset_json, args.image_keys
-            )
-        )
-
+    ensure_non_empty(data_dict, "training", args.dataset_json, args.image_keys)
     keys = args.image_keys
     all_image_keys = (
         [
@@ -318,11 +305,8 @@ def main(arguments):
         "t2_keys": all_image_keys,
         "flip_axis": [0],
         "data_range": (-1.0, 1.0),
-    } | (
-        ast.literal_eval(args.augment_args)
-        if args.augment_args is not None
-        else {}
-    )
+    }
+    augmentation_args = merge_augment_args(augmentation_args, args.augment_args)
 
     transform_factory = GenerationTransforms(**transform_arguments)
     transforms_train = transform_factory.transforms(
@@ -507,8 +491,7 @@ def main(arguments):
 
     logger.info("Number of cases: %s", len(train_list))
 
-    # PL needs a little hint to detect GPUs.
-    torch.ones([1]).to("cuda" if "cuda" in args.dev else "cpu")
+    ensure_gpu_visibility(args.dev)
 
     spatial_dims = (
         gen_config["spatial_dims"]
@@ -663,17 +646,12 @@ def main(arguments):
         callbacks.append(spectral_norm)
 
     if args.ema_decay is not None:
-        steps_per_epoch_optim = max(
-            1, steps_per_epoch // args.accumulate_grad_batches
-        )
         callbacks.append(
-            EMACallback(
-                decay=args.ema_decay,
-                start_steps=int(args.ema_start_epoch * steps_per_epoch_optim),
-                warmup_steps=int(
-                    args.ema_warmup_epochs * steps_per_epoch_optim
-                ),
-                use_ema_weights=True,
+            get_ema_callback(
+                args,
+                steps_per_epoch,
+                args.accumulate_grad_batches,
+                use_ceiling=False,
             )
         )
     callbacks.append(SetSamplerEpoch())
@@ -723,21 +701,18 @@ def main(arguments):
         len(train_dataset),
     )
 
-    trainer = Trainer(
-        accelerator=accelerator,
-        devices=devices,
+    trainer = build_trainer(
+        args,
+        accelerator,
+        devices,
+        strategy,
         logger=pl_logger,
         callbacks=callbacks,
-        max_epochs=args.max_epochs,
         enable_checkpointing=ckpt,
-        gradient_clip_val=args.gradient_clip_val,
-        strategy=strategy,
-        accumulate_grad_batches=args.accumulate_grad_batches,
-        check_val_every_n_epoch=args.check_val_every_n_epoch,
+        steps_per_epoch=steps_per_epoch,
         precision=args.precision,
+        check_val_every_n_epoch=args.check_val_every_n_epoch,
         deterministic="warn",
-        limit_train_batches=steps_per_epoch,
-        use_distributed_sampler=False,
     )
 
     trainer.fit(network, train_loader, val_loader, ckpt_path=ckpt_path)
@@ -759,7 +734,4 @@ def main(arguments):
             if path:
                 load_checkpoint_to_model(network, path, [], prefer_ema=True)
         test_metrics = trainer.test(network, test_loader)[0]
-        for key, value in test_metrics.items():
-            if isinstance(value, torch.Tensor):
-                value = value.detach().cpu().item()
-            output_file.write(f"{ckpt_key}_{key},{value}\n")
+        write_metrics_rows(output_file, test_metrics, prefix=f"{ckpt_key}_")

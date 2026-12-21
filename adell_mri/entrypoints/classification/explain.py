@@ -1,5 +1,4 @@
 import json
-import sys
 from copy import deepcopy
 from functools import lru_cache
 from pathlib import Path
@@ -31,9 +30,11 @@ from adell_mri.entrypoints.classification._utils import (
 from adell_mri.modules.config_parsing import parse_config_cat, parse_config_unet
 from adell_mri.transform_factory.transforms import ClassificationTransforms
 from adell_mri.utils.dataset import Dataset
-from adell_mri.utils.parser import get_params, merge_args, parse_ids
+from adell_mri.utils.dataset_filters import ensure_non_empty
+from adell_mri.utils.parser import parse_args_with_params_from, parse_ids
 from adell_mri.utils.python_logging import get_logger
 from adell_mri.utils.torch_utils import (
+    ensure_gpu_visibility,
     get_generator_and_rng,
     load_checkpoint_to_model,
 )
@@ -366,11 +367,7 @@ def main(arguments):
         help="Number of steps for Integrated Gradients (lower = faster).",
     )
 
-    args = parser.parse_args(arguments)
-
-    if args.params_from is not None:
-        param_dict = get_params(args.params_from)
-        args = merge_args(args, param_dict, sys.argv[1:])
+    args = parse_args_with_params_from(parser, arguments)
 
     _g, rng = get_generator_and_rng(args.seed)
 
@@ -398,12 +395,9 @@ def main(arguments):
     )
     data_dict.subsample_dataset(subsample_size=args.subsample_size)
 
-    if len(data_dict) == 0:
-        raise Exception(
-            "No data available for explanation "
-            "(dataset={}; keys={})".format(args.dataset_json, args.image_keys)
-        )
-
+    ensure_non_empty(
+        data_dict, "explanation", args.dataset_json, args.image_keys
+    )
     keys = args.image_keys
     adc_keys = args.adc_keys if args.adc_keys is not None else []
     adc_keys = [k for k in adc_keys if k in keys]
@@ -452,7 +446,7 @@ def main(arguments):
     output_dir.mkdir(exist_ok=True, parents=True)
 
     # PL sometimes needs a little hint to detect GPUs.
-    torch.ones([1]).to("cuda" if "cuda" in args.dev else "cpu")
+    ensure_gpu_visibility(args.dev)
 
     global_output = []
 
@@ -588,9 +582,7 @@ def main(arguments):
                         attr_np = attribution.detach().cpu().numpy()
 
                         for ch_idx in range(attr_np.shape[0]):
-                            fname = "{}_{}_ch{}.nii.gz".format(
-                                attr_name, safe_id, ch_idx
-                            )
+                            fname = f"{attr_name}_{safe_id}_ch{ch_idx}.nii.gz"
                             save_attribution_nifti(
                                 attr_np[ch_idx],
                                 str(data_dict[identifier][keys[0]]),

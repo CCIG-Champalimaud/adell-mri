@@ -86,7 +86,7 @@ def _get_component_centroid(
 
 
 def _reference_to_absolute(
-    reference: int | float | Sequence[int | float], size: Sequence[int]
+    reference: float | Sequence[int | float], size: Sequence[int]
 ) -> np.ndarray:
     """
     Converts a reference point to absolute voxel coordinates.
@@ -131,9 +131,7 @@ def _reference_to_absolute(
     return values.astype(float)
 
 
-def _distance_to_absolute(
-    max_distance: int | float, size: Sequence[int]
-) -> float:
+def _distance_to_absolute(max_distance: float, size: Sequence[int]) -> float:
     """
     Converts a maximum distance to an absolute distance in voxels.
 
@@ -248,8 +246,8 @@ def _parse_number(value: str) -> int | float:
 
 def exclude_with_distance(
     mask: sitk.Image,
-    reference: int | float | Sequence[int | float] = 0.5,
-    max_distance: int | float = 0.2,
+    reference: float | Sequence[int | float] = 0.5,
+    max_distance: float = 0.2,
     label_image: sitk.Image | None = None,
 ) -> tuple[sitk.Image, sitk.Image]:
     """
@@ -323,8 +321,8 @@ def exclude_with_distance(
 
 def exclude_with_size(
     mask: sitk.Image,
-    minimum_size: int | float = 0,
-    maximum_size: int | float = inf,
+    minimum_size: float = 0,
+    maximum_size: float = inf,
     keep_n_largest: int | None = None,
     label_image: sitk.Image | None = None,
 ) -> tuple[sitk.Image, sitk.Image]:

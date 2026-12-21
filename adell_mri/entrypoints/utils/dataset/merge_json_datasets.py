@@ -70,19 +70,15 @@ def main(arguments):
                                     kk_root = updated_kk.replace(
                                         "_" + index, ""
                                     )
-                                    updated_kk = "{}_{}".format(
-                                        kk_root, int(index) + 1
-                                    )
+                                    updated_kk = f"{kk_root}_{int(index) + 1}"
                                 else:
                                     index = 0
                                     kk_root = updated_kk
-                                    updated_kk = "{}_{}".format(
-                                        kk_root, int(index) + 1
-                                    )
+                                    updated_kk = f"{kk_root}_{int(index) + 1}"
                                 if updated_kk not in output[k]:
                                     new_kk = True
                         else:
-                            updated_kk = "{}_{}".format(kk, suffix)
+                            updated_kk = f"{kk}_{suffix}"
                 output[k][updated_kk] = D[k][kk]
 
     for k in sorted(list(output.keys())):
