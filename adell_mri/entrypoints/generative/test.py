@@ -70,6 +70,7 @@ from adell_mri.utils.generic_utils import (
     return_first_not_none,
     safe_collate,
 )
+from adell_mri.utils.logging import get_progress
 from adell_mri.utils.parser import parse_args_with_params_from, parse_ids
 from adell_mri.utils.python_logging import get_logger
 from adell_mri.utils.torch_utils import (
@@ -536,7 +537,8 @@ def main(arguments, feature_extractor: torch.nn.Module | None = None):
                 "reconstruct their inputs (autoencoders); skipping for "
                 f"model type '{model_type}'"
             )
-        for data in loader:
+        progress = get_progress(transient=True)
+        for data in progress.track(loader):
             images = data["image"].to(args.dev)
             if (
                 size is None
