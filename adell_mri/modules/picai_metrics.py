@@ -3,6 +3,8 @@ import itertools
 import json
 import os
 from concurrent.futures import ThreadPoolExecutor
+from os import PathLike
+from pathlib import Path
 from typing import (
     Any,
     Callable,
@@ -11,8 +13,6 @@ from typing import (
     Iterable,
     List,
     Optional,
-    Path,
-    PathLike,
     Sized,
     Tuple,
     Union,
