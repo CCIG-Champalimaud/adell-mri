@@ -735,6 +735,34 @@ def write_metrics_rows(
             output_file.write(f"{prefix}{name}_mean,{np.mean(finite_values)}\n")
 
 
+def to_channelwise_dict(values: Any) -> dict[str, float | None]:
+    """
+    Converts a per-channel metric list to a JSON-friendly dictionary.
+
+    Args:
+        values (Any): list of per-channel values (or a scalar).
+
+    Returns:
+        dict[str, float | None]: dictionary with ``ch{c}`` entries for
+        every channel and a ``mean`` entry with the average over the
+        channels with a value (None if no value is available).
+    """
+    if isinstance(values, torch.Tensor):
+        values = values.detach().cpu().item()
+    if isinstance(values, (int, float)):
+        values = [values]
+    output: dict[str, float | None] = {}
+    for channel, value in enumerate(values):
+        if isinstance(value, torch.Tensor):
+            value = value.detach().cpu().item()
+        output[f"ch{channel}"] = None if value is None else float(value)
+    finite_values = [value for value in values if value is not None]
+    output["mean"] = (
+        float(np.mean(finite_values)) if len(finite_values) > 0 else None
+    )
+    return output
+
+
 class FeatureAccumulator:
     """
     Accumulates per-channel features (pooled and, optionally, feature
@@ -754,14 +782,26 @@ class FeatureAccumulator:
         """
         Extracts and accumulates features for a batch of images.
 
+        The feature maps are computed once and pooled for the pooled
+        features (a second backbone pass would double the feature
+        extraction cost). Images are moved to the device of the
+        extractor.
+
         Args:
             images (torch.Tensor): images ``[B, C, *spatial]``.
             extractor (torch.nn.Module): feature extractor.
         """
-        self.pooled.append(extractor.extract_pooled(images).cpu())
+        try:
+            device = next(extractor.parameters()).device
+        except StopIteration:
+            # extractors without parameters (e.g. mock extractors)
+            device = next(extractor.buffers(), torch.empty(0)).device
+        maps = extractor.extract_feature_maps(images.to(device))
+        spatial_dims = tuple(range(3, maps.ndim))
+        self.pooled.append(maps.mean(dim=spatial_dims).cpu())
         if self.maps is not None:
-            maps = extractor.extract_feature_maps(images).cpu()
-            self.maps.append(maps)
+            self.maps.append(maps.cpu())
+        del maps
 
     def get_pooled(self, channel: int) -> torch.Tensor:
         """
@@ -807,8 +847,11 @@ class ReconstructionMetrics:
     Per-channel reconstruction metrics for paired images.
 
     Computes MSE, PSNR, SSIM, MS-SSIM and LPIPS between reconstructions
-    and their reference images. All metrics are computed per channel and
-    aggregated over batches. Images are expected in ``[-1, 1]``
+    and their reference images. Metrics are computed per image and per
+    channel: every sample passed to ``update`` contributes one value per
+    metric/channel, which is stored for per-image reporting
+    (:meth:`compute_per_image`) and averaged globally (:meth:`compute`).
+    Images are expected in ``[-1, 1]``
     (``data_range=2.0``, the convention of ``GenerationTransforms``).
 
     MSE, PSNR, SSIM and MS-SSIM use the implementations of
@@ -861,12 +904,17 @@ class ReconstructionMetrics:
         self._lpips: PerceptualLoss | None | str = (
             "pending" if "lpips" in self.metric_names else None
         )
-        self._lpips_sum: dict[int, float] = {}
-        self._lpips_count: dict[int, int] = {}
+        # per-sample metric values: {name: {channel: [value, ...]}}
+        self._per_sample: dict[str, dict[int, list[float]]] = {}
+        # per-image metric values: {key: {name: [per-channel values]}}
+        self._per_image: dict[str, dict[str, list[float | None]]] = {}
+        self._n_seen = 0
 
     def _get_metric(self, name: str, channel: int) -> torch.nn.Module:
         """
         Returns (and lazily instantiates) the metric for a channel.
+
+        The metric operates on the device of the input tensors.
 
         Args:
             name (str): metric name.
@@ -900,9 +948,13 @@ class ReconstructionMetrics:
             self._metrics[key] = metric
         return self._metrics[key]
 
-    def _get_lpips(self) -> PerceptualLoss | None:
+    def _get_lpips(self, device: str = "cpu") -> PerceptualLoss | None:
         """
         Instantiates (once) the LPIPS perceptual loss.
+
+        Args:
+            device (str, optional): device where the loss is placed.
+                Defaults to "cpu".
 
         Returns:
             PerceptualLoss | None: the loss, or None if it could not be
@@ -916,25 +968,38 @@ class ReconstructionMetrics:
                     is_fake_3d=True,
                     fake_3d_ratio=0.5,
                     **self.lpips_kwargs,
-                )
+                ).to(device)
             except Exception:
                 self._lpips = None
         return self._lpips
 
     def update(
-        self, y_pred: torch.Tensor, y: torch.Tensor, device: str = "cpu"
+        self,
+        y_pred: torch.Tensor,
+        y: torch.Tensor,
+        device: str = "cpu",
+        keys: list[str] | None = None,
     ) -> None:
         """
-        Accumulates the metrics for a batch.
+        Computes and stores the metrics for every image of a batch.
+
+        One value per metric/channel/image is stored, so the metrics can
+        be reported per image (``compute_per_image``) and globally
+        (``compute``). The metrics are computed on ``device`` (use the
+        GPU when available: LPIPS and SSIM are expensive on CPU).
 
         Args:
             y_pred (torch.Tensor): reconstructions ``[B, C, *spatial]``.
             y (torch.Tensor): reference images ``[B, C, *spatial]``.
-            device (str, optional): device used for LPIPS. Defaults to
-                "cpu".
+            device (str, optional): device used for the metric
+                computation. Defaults to "cpu".
+            keys (list[str], optional): image identifiers (one per
+                batch element, e.g. the dataset record keys). Defaults
+                to None (uses sequential ``sample_{i}`` identifiers).
 
         Raises:
-            ValueError: if the shapes do not match.
+            ValueError: if the shapes do not match or the number of keys
+                does not match the batch size.
         """
         if y_pred.shape != y.shape:
             raise ValueError(
@@ -947,35 +1012,59 @@ class ReconstructionMetrics:
             )
         y_pred = y_pred.detach()
         y = y.detach()
-        for name in self.metric_names:
-            if name == "lpips":
-                lpips = self._get_lpips()
-                if lpips is None:
-                    continue
-                if device != "cpu":
-                    lpips = lpips.to(device)
-                for channel in range(y.shape[1]):
-                    value = lpips(
-                        y_pred[:, channel : channel + 1].to(device),
-                        y[:, channel : channel + 1].to(device),
-                    )
-                    self._lpips_sum[channel] = self._lpips_sum.get(
-                        channel, 0.0
-                    ) + float(value.mean())
-                    self._lpips_count[channel] = (
-                        self._lpips_count.get(channel, 0) + 1
-                    )
-                continue
-            for channel in range(y.shape[1]):
-                metric = self._get_metric(name, channel)
-                metric(
-                    y_pred[:, channel : channel + 1],
-                    y[:, channel : channel + 1],
-                )
+        if device != "cpu":
+            y_pred = y_pred.to(device)
+            y = y.to(device)
+        batch_size = y_pred.shape[0]
+        n_channels = y.shape[1]
+        if keys is None:
+            keys = [
+                f"sample_{i}"
+                for i in range(self._n_seen, self._n_seen + batch_size)
+            ]
+        keys = [str(key) for key in keys]
+        if len(keys) != batch_size:
+            raise ValueError(f"Expected {batch_size} keys, got {len(keys)}")
+        self._n_seen += batch_size
+        for sample in range(batch_size):
+            sample_pred = y_pred[sample : sample + 1]
+            sample_ref = y[sample : sample + 1]
+            image_metrics: dict[str, list[float | None]] = {}
+            for name in self.metric_names:
+                channel_values: list[float | None] = []
+                if name == "lpips":
+                    lpips = self._get_lpips(device)
+                    if lpips is not None:
+                        lpips = lpips.to(device)
+                    for channel in range(n_channels):
+                        if lpips is None:
+                            channel_values.append(None)
+                            continue
+                        value = lpips(
+                            sample_pred[:, channel : channel + 1],
+                            sample_ref[:, channel : channel + 1],
+                        )
+                        channel_values.append(float(value.mean()))
+                else:
+                    for channel in range(n_channels):
+                        metric = self._get_metric(name, channel)
+                        metric(
+                            sample_pred[:, channel : channel + 1],
+                            sample_ref[:, channel : channel + 1],
+                        )
+                        value = float(metric.aggregate())
+                        metric.reset()
+                        channel_values.append(value)
+                image_metrics[name] = channel_values
+                per_sample = self._per_sample.setdefault(name, {})
+                for channel, value in enumerate(channel_values):
+                    if value is not None:
+                        per_sample.setdefault(channel, []).append(value)
+            self._per_image[keys[sample]] = image_metrics
 
     def compute(self) -> dict[str, list[float | None]]:
         """
-        Aggregates the accumulated metrics.
+        Aggregates the accumulated metrics (average over all images).
 
         Returns:
             dict[str, list[float | None]]: mapping from metric name to the
@@ -984,26 +1073,24 @@ class ReconstructionMetrics:
         """
         results: dict[str, list[float | None]] = {}
         for name in self.metric_names:
-            if name == "lpips":
-                if self._lpips_count:
-                    channels = sorted(self._lpips_count)
-                    values = [
-                        self._lpips_sum[c] / self._lpips_count[c]
-                        for c in channels
-                    ]
-                else:
-                    lpips = self._get_lpips()
-                    values = [] if lpips is None else [None]
-                results[name] = values or [None]
-                continue
-            channels = sorted(
-                channel
-                for (metric_name, channel) in self._metrics
-                if metric_name == name
-            )
-            values = [
-                float(self._metrics[(name, channel)].aggregate())
-                for channel in channels
-            ]
+            per_sample = self._per_sample.get(name, {})
+            channels = sorted(per_sample)
+            values = [float(np.mean(per_sample[c])) for c in channels]
             results[name] = values or [None]
         return results
+
+    def compute_per_image(
+        self,
+    ) -> dict[str, dict[str, list[float | None]]]:
+        """
+        Returns the per-image metrics.
+
+        Returns:
+            dict[str, dict[str, list[float | None]]]: mapping from image
+                key to a mapping from metric name to the list of
+                per-channel values.
+        """
+        return {
+            key: {name: list(values) for name, values in image_metrics.items()}
+            for key, image_metrics in self._per_image.items()
+        }
