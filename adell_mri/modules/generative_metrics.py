@@ -136,8 +136,7 @@ def compute_frechet_distance(
             atol=1.0e-3,
         ):
             raise ValueError(
-                f"Imaginary component {torch.max(torch.abs(covmean.imag))} "
-                "too high."
+                f"Imaginary component {torch.max(torch.abs(covmean.imag))} too high."
             )
         covmean = covmean.real
     return (
@@ -964,7 +963,7 @@ class ReconstructionMetrics:
             try:
                 self._lpips = PerceptualLoss(
                     spatial_dims=self.spatial_dims,
-                    network_type="alex",
+                    network_type="radimagenet",
                     is_fake_3d=True,
                     fake_3d_ratio=0.5,
                     **self.lpips_kwargs,
