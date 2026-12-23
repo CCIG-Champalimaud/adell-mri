@@ -489,7 +489,7 @@ class DiffusionUNetPL(DiffusionModelUNet, pl.LightningModule):
             )
             self.log(
                 f"{prefix}_recon_ssim",
-                ssim,
+                ssim.mean(),
                 on_step=False,
                 on_epoch=True,
             )
