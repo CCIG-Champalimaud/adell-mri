@@ -38,8 +38,15 @@ from adell_mri.modules.classification.pl import (
 )
 from adell_mri.modules.diffusion.embedder import Embedder
 
+# generative
+from adell_mri.modules.diffusion.inferer import DiffusionInfererSkipSteps
+from adell_mri.modules.diffusion.pl import DiffusionUNetPL
+from adell_mri.modules.diffusion.scheduler import DDPMScheduler
+from adell_mri.modules.gan.discriminator import Discriminator
+
 # gan
 from adell_mri.modules.gan.pl import GANPL
+from adell_mri.modules.gan.unet_generator import UNetGenerator
 from adell_mri.modules.layers.adn_fn import get_adn_fn
 from adell_mri.modules.layers.conv_next import ConvNeXtBackbone
 from adell_mri.modules.layers.res_net import ResNetBackbone
@@ -1591,21 +1598,6 @@ def get_generative_network(
     Returns:
         A :class:`LightningModule` generative network.
     """
-    try:
-        import monai.networks.schedulers  # noqa: F401
-
-        from adell_mri.modules.diffusion.inferer import (
-            DiffusionInfererSkipSteps,
-        )
-        from adell_mri.modules.diffusion.pl import DiffusionUNetPL
-        from adell_mri.modules.diffusion.scheduler import DDPMScheduler
-    except ImportError:
-        raise ImportError(
-            "Please install the generative package to diffusion models"
-            "(go to https://github.com/Project-MONAI/GenerativeModels for "
-            "instructions)"
-        )
-
     scheduler = DDPMScheduler(
         num_train_timesteps=diffusion_steps, **scheduler_config
     )
@@ -1690,15 +1682,6 @@ def get_gan_network(
     Returns:
         A :class:`LightningModule` GAN network.
     """
-    try:
-        from adell_mri.modules.gan.discriminator import Discriminator
-        from adell_mri.modules.gan.unet_generator import UNetGenerator
-    except ImportError:
-        raise ImportError(
-            "Please install the generative package to use gan models"
-            "(go to https://github.com/Project-MONAI/GenerativeModels for "
-            "instructions)"
-        )
     boilerplate_args = {
         "real_image_key": "image",
         "classification_target_key": None,
