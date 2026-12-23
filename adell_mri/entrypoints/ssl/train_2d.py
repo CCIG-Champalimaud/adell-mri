@@ -183,7 +183,12 @@ def main(arguments):
         network_config_correct["batch_size"] = args.batch_size
 
     if args.random_crop_size is None:
-        roi_size = [128, 128]
+        if args.crop_size is not None:
+            roi_size = args.crop_size
+        else:
+            raise ValueError(
+                "Either random_crop_size, pad_size or crop_size must be defined."
+            )
     else:
         roi_size = [int(x) for x in args.random_crop_size]
 
