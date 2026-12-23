@@ -11,6 +11,7 @@ from adell_mri.entrypoints.assemble_args import Parser
 from adell_mri.entrypoints.cli_utils import fail
 from adell_mri.entrypoints.ssl._train_common import (
     build_ssl_checkpoint_callback,
+    get_ssl_crop_from_mask_args,
     log_ssl_metrics,
     resolve_ssl_n_workers,
     resolve_ssl_schedule,
@@ -57,6 +58,7 @@ def main(arguments):
             "crop_size",
             "random_crop_size",
             "different_crop",
+            "image_crop_from_mask",
             "subsample_size",
             "filter_on_keys",
             "cache_rate",
@@ -112,8 +114,11 @@ def main(arguments):
     non_adc_keys = [k for k in keys if k not in args.adc_image_keys]
     all_keys = [*keys]
 
+    crop_from_mask_args = get_ssl_crop_from_mask_args(args)
+    presence_keys = [*all_keys, *crop_from_mask_args["presence_keys"]]
+
     data_dict = Dataset(args.dataset_json, rng=rng)
-    data_dict.apply_filters(**vars(args), presence_keys=all_keys)
+    data_dict.apply_filters(**vars(args), presence_keys=presence_keys)
 
     if len(data_dict) == 0:
         fail("No data in dataset JSON")
@@ -162,6 +167,7 @@ def main(arguments):
         "n_dim": 3,
         "skip_augmentations": is_ijepa,
         "jpeg_dataset": False,
+        "image_crop_from_mask": crop_from_mask_args["image_crop_from_mask"],
     }
 
     augmentation_args = {

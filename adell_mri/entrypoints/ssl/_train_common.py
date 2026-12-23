@@ -94,6 +94,33 @@ def build_ssl_checkpoint_callback(
     )
 
 
+def get_ssl_crop_from_mask_args(args: Any) -> dict:
+    """
+    Resolves the crop-from-mask arguments for SSL training.
+
+    Mirrors the classification strategy: when ``image_crop_from_mask`` is
+    set, the associated mask key must be present in the dataset and is
+    passed to :class:`~adell_mri.transform_factory.transforms.SSLTransforms`
+    so that images are cropped around the mask during training.
+
+    Args:
+        args (Any): parsed CLI arguments.
+
+    Returns:
+        dict: with ``image_crop_from_mask`` (the key used by
+            ``SSLTransforms``) and ``presence_keys`` (dataset keys which
+            must be present, to be appended to the image keys).
+    """
+    image_crop_from_mask = getattr(args, "image_crop_from_mask", None)
+    presence_keys = (
+        [image_crop_from_mask] if image_crop_from_mask is not None else []
+    )
+    return {
+        "image_crop_from_mask": image_crop_from_mask,
+        "presence_keys": presence_keys,
+    }
+
+
 def log_ssl_metrics(
     output_file: Any, test_metrics: dict, train_pids: list[str]
 ) -> None:

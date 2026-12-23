@@ -15,6 +15,7 @@ from adell_mri.entrypoints.assemble_args import Parser
 from adell_mri.entrypoints.cli_utils import fail
 from adell_mri.entrypoints.ssl._train_common import (
     build_ssl_checkpoint_callback,
+    get_ssl_crop_from_mask_args,
     log_ssl_metrics,
     resolve_ssl_n_workers,
     resolve_ssl_schedule,
@@ -69,6 +70,7 @@ def main(arguments):
             "random_crop_size",
             "scaled_crop_size",
             "different_crop",
+            "image_crop_from_mask",
             "target_spacing",
             "subsample_size",
             "precision",
@@ -124,12 +126,18 @@ def main(arguments):
     non_adc_keys = [k for k in keys if k not in adc_image_keys]
     all_keys = [*keys]
 
+    crop_from_mask_args = get_ssl_crop_from_mask_args(args)
+    crop_mask_key = crop_from_mask_args["image_crop_from_mask"]
+    presence_keys = [*all_keys, *crop_from_mask_args["presence_keys"]]
+
     if args.jpeg_dataset is True:
+        if crop_mask_key is not None:
+            fail("--image_crop_from_mask is not supported with --jpeg_dataset")
         tmp = [x.strip() for x in open(args.dataset_json)]
         data_dict = {k.split(os.sep)[-1]: {args.image_keys[0]: k} for k in tmp}
     else:
         data_dict = json.load(open(args.dataset_json, "r"))
-        data_dict = filter_dicom_dict_on_presence(data_dict, all_keys)
+        data_dict = filter_dicom_dict_on_presence(data_dict, presence_keys)
         if args.max_slices is not None:
             data_dict = filter_dicom_dict_by_size(data_dict, args.max_slices)
         for k in tqdm(data_dict, desc="Filtering dataset on file existence"):
@@ -137,6 +145,10 @@ def main(arguments):
                 exists = [False for _ in range(len(data_dict[k][kk]))]
                 for i in range(len(data_dict[k][kk])):
                     exists[i] = os.path.exists(data_dict[k][kk][i]["image"])
+                    if crop_mask_key is not None:
+                        exists[i] = exists[i] and os.path.exists(
+                            data_dict[k][kk][i][crop_mask_key]
+                        )
                     data_dict[k][kk][i]["pid"] = k
                 data_dict[k][kk] = [
                     data_dict[k][kk][i]
@@ -205,6 +217,7 @@ def main(arguments):
         "n_dim": 2,
         "skip_augmentations": is_ijepa_or_mae,
         "jpeg_dataset": args.jpeg_dataset,
+        "image_crop_from_mask": crop_mask_key,
     }
 
     augmentation_args = {

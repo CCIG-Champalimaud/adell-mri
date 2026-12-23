@@ -40,6 +40,23 @@ def box(x):
         return np.array([x])
 
 
+def squeeze_spatial_singleton_dims(x: torch.Tensor) -> torch.Tensor:
+    """
+    Normalises a 2D image or mask into a ``[C,H,W]`` tensor: takes the
+    first channel when several are present and removes trailing singleton
+    spatial dimensions (i.e. converts ``[C,H,W,1]`` into ``[C,H,W]``).
+
+    Args:
+        x (torch.Tensor): input image or mask.
+
+    Returns:
+        torch.Tensor: tensor with shape ``[C,H,W]``.
+    """
+    if x.ndim == 4:
+        x = x[..., 0]
+    return x
+
+
 @dataclass
 class TransformMixin:
     def pre_transforms(self):
@@ -635,6 +652,7 @@ class SSLTransforms(TransformMixin):
     crop_size: tuple[int] = None
     pad_size: tuple[int] = None
     resize_size: tuple[int] = None
+    image_crop_from_mask: str | None = None
     in_channels: int = 1
     n_dim: int = 3
     skip_augmentations: bool = False
@@ -651,15 +669,29 @@ class SSLTransforms(TransformMixin):
             if self.skip_augmentations
             else [self.all_keys, self.copied_keys]
         )
+        self.crop_size_with_margin = (
+            [int(j) + 16 for j in self.crop_size]
+            if self.crop_size is not None
+            else None
+        )
+        # keys which are padded/cropped together with the images when using
+        # the crop-from-mask strategy (the mask must stay in the same frame
+        # as the images, as in ClassificationTransforms)
+        self.mask_inclusive_keys = [*self.all_keys]
+        if self.image_crop_from_mask is not None:
+            self.mask_inclusive_keys.append(self.image_crop_from_mask)
 
     def pre_transforms(self):
-        intp_resampling_augmentations = []
-        for k in self.all_keys:
-            intp_resampling_augmentations.append(IMAGE_INTERPOLATION)
+        # the crop mask is loaded together with the images so that it can be
+        # oriented/resampled/padded in the same frame (as in
+        # ClassificationTransforms when image_crop_from_mask == mask_key)
+        load_keys = [*self.all_keys]
+        if self.image_crop_from_mask is not None:
+            load_keys.append(self.image_crop_from_mask)
 
         transforms = [
             monai.transforms.LoadImaged(
-                self.all_keys, ensure_channel_first=True, image_only=True
+                load_keys, ensure_channel_first=True, image_only=True
             ),
             SampleChannelDimd(self.all_keys, self.in_channels),
         ]
@@ -672,25 +704,15 @@ class SSLTransforms(TransformMixin):
                     ),
                 ]
             )
-        if self.n_dim == 3:
+        if self.n_dim == 2 and self.image_crop_from_mask is not None:
             transforms.append(
-                monai.transforms.Orientationd(
-                    self.all_keys,
-                    "RAS",
-                    labels=(("L", "R"), ("P", "A"), ("I", "S")),
+                monai.transforms.Lambdad(
+                    [self.image_crop_from_mask],
+                    func=squeeze_spatial_singleton_dims,
                 )
             )
-        if self.target_spacing is not None:
-            intp_resampling_augmentations = [
-                IMAGE_INTERPOLATION for _ in self.all_keys
-            ]
-            transforms.append(
-                monai.transforms.Spacingd(
-                    keys=self.all_keys,
-                    pixdim=self.target_spacing,
-                    mode=intp_resampling_augmentations,
-                )
-            )
+        # sets intensity transforms for ADC and other sequence types (applied
+        # before orientation/resampling, as in ClassificationTransforms)
         if len(self.non_adc_keys) > 0:
             transforms.append(
                 monai.transforms.ScaleIntensityd(
@@ -706,16 +728,46 @@ class SSLTransforms(TransformMixin):
                     ),
                 ]
             )
-        if self.crop_size is not None:
+        if self.n_dim == 3:
             transforms.append(
-                monai.transforms.CenterSpatialCropd(
-                    self.all_keys, [int(j) for j in self.crop_size]
+                monai.transforms.Orientationd(
+                    self.mask_inclusive_keys,
+                    "RAS",
+                    labels=(("L", "R"), ("P", "A"), ("I", "S")),
+                )
+            )
+        if self.target_spacing is not None:
+            intp_resampling_augmentations = [
+                IMAGE_INTERPOLATION for _ in self.all_keys
+            ]
+            spacing_mode = [*intp_resampling_augmentations]
+            if self.image_crop_from_mask is not None:
+                spacing_mode.append("nearest")
+            transforms.append(
+                monai.transforms.Spacingd(
+                    keys=self.mask_inclusive_keys,
+                    pixdim=self.target_spacing,
+                    mode=spacing_mode,
                 )
             )
         if self.pad_size is not None:
             transforms.append(
                 monai.transforms.SpatialPadd(
-                    self.all_keys, [int(j) for j in self.pad_size]
+                    self.mask_inclusive_keys, [int(j) for j in self.pad_size]
+                )
+            )
+        if self.image_crop_from_mask is not None:
+            transforms.append(
+                CropFromMaskd(
+                    self.mask_inclusive_keys,
+                    mask_key=self.image_crop_from_mask,
+                    output_size=self.crop_size_with_margin,
+                )
+            )
+        elif self.crop_size is not None:
+            transforms.append(
+                monai.transforms.CenterSpatialCropd(
+                    self.all_keys, [int(j) for j in self.crop_size_with_margin]
                 )
             )
         if self.resize_size is not None:
@@ -734,6 +786,17 @@ class SSLTransforms(TransformMixin):
 
     def post_transforms(self):
         transforms = []
+        if self.image_crop_from_mask is not None:
+            transforms.append(
+                monai.transforms.DeleteItemsd([self.image_crop_from_mask])
+            )
+        if self.crop_size is not None:
+            transforms.append(
+                monai.transforms.CenterSpatialCropd(
+                    self.mask_inclusive_keys,
+                    [int(j) for j in self.crop_size],
+                )
+            )
         for keys, output_key in zip(self.concat_keys, self.output_keys):
             transforms.append(monai.transforms.ConcatItemsd(keys, output_key))
         transforms.append(
