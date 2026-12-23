@@ -162,19 +162,13 @@ argument_factory = {
         help="Index of the image key to resample all other images and the mask \
             to.",
     ),
-    "pad_size": dict(
-        default=None,
-        type=float,
-        nargs="+",
-        help="Size of central padded image after resizing (if none is specified\
-            then no padding is performed).",
-    ),
     "crop_size": dict(
         default=None,
         type=float,
         nargs="+",
-        help="Size of central crop after resizing (if none is specified then\
-            no cropping is performed).",
+        help="Size of central crop after resizing (images are padded to \
+            this size when they are smaller; if none is specified then no \
+            cropping/padding is performed).",
     ),
     "resize_size": dict(
         type=float, nargs="+", default=None, help="Input size for network"

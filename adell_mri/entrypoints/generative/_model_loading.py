@@ -80,6 +80,8 @@ def fetch_specifications(state_dict: dict[str, Any]) -> dict[str, Any]:
         and ("post" in transform_args)
     ):
         transform_args = transform_args["pre"] | transform_args["post"]
+    if transform_args is not None:
+        transform_args.pop("pad_size", None)
     spacing = transform_args.get("target_spacing") if transform_args else None
     return {
         "network_config": network_config,

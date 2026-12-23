@@ -102,7 +102,6 @@ class SegmentationTransforms(TransformMixin):
     feature_key_net: str = None
     resize_size: tuple[int] = None
     crop_size: tuple[int] = None
-    pad_size: tuple[int] = None
     random_crop_size: tuple[int] = None
     label_mode: str = None
     fill_missing: bool = False
@@ -180,15 +179,10 @@ class SegmentationTransforms(TransformMixin):
                     self.resize_keys, tuple(self.resize_size), mode=intp_
                 )
             )
-        # sets pad op
-        if self.pad_size is not None:
-            transforms.append(
-                monai.transforms.SpatialPadd(self.all_keys, self.pad_size)
-            )
         # sets crop op
         if self.crop_size is not None:
             transforms.append(
-                monai.transforms.CenterSpatialCropd(
+                monai.transforms.ResizeWithPadOrCropd(
                     self.all_keys, self.crop_size
                 )
             )
@@ -283,7 +277,6 @@ class ClassificationTransforms(TransformMixin):
     keys: tuple[str]
     clinical_feature_keys: tuple[str] | None = tuple()
     crop_size: tuple[int] | None = None
-    pad_size: tuple[int] | None = None
     adc_keys: tuple[str] = tuple()
     target_spacing: tuple[float] | None = None
     resample_to: int | None = 0
@@ -396,7 +389,7 @@ class ClassificationTransforms(TransformMixin):
                     mode=self.interpolation,
                 )
             )
-        if self.pad_size is not None:
+        if self.crop_size is not None and self.image_crop_from_mask:
             transforms.append(
                 monai.transforms.SpatialPadd(
                     self.all_keys, self.crop_size_with_margin
@@ -421,7 +414,7 @@ class ClassificationTransforms(TransformMixin):
             )
         elif self.crop_size is not None:
             transforms.append(
-                monai.transforms.CenterSpatialCropd(
+                monai.transforms.ResizeWithPadOrCropd(
                     self.all_keys, self.crop_size_with_margin
                 )
             )
@@ -506,7 +499,6 @@ class GenerationTransforms(TransformMixin):
     mask_classes: tuple[int] = None
     target_spacing: tuple[int] | None = None
     crop_size: tuple[int] | None = None
-    pad_size: tuple[int] | None = None
     n_dim: int = 3
     cat_keys: tuple[str] | None = None
     num_keys: tuple[str] | None = None
@@ -533,6 +525,11 @@ class GenerationTransforms(TransformMixin):
                 raise ValueError(
                     "--mask_classes must have one entry per --input_mask_keys key"
                 )
+        self.crop_size_with_margin = (
+            [int(j) + 16 for j in self.crop_size]
+            if self.crop_size is not None
+            else None
+        )
 
     def pre_transforms(self):
         transforms = [
@@ -578,16 +575,10 @@ class GenerationTransforms(TransformMixin):
         transforms.append(
             monai.transforms.ScaleIntensityd(self.keys, minv=-1.0, maxv=1.0)
         )
-        if self.pad_size is not None:
-            transforms.append(
-                monai.transforms.SpatialPadd(
-                    self.load_keys, [int(j) for j in self.pad_size]
-                )
-            )
         if self.crop_size is not None:
             transforms.append(
-                monai.transforms.CenterSpatialCropd(
-                    self.load_keys, [int(j) + 16 for j in self.crop_size]
+                monai.transforms.ResizeWithPadOrCropd(
+                    self.load_keys, self.crop_size_with_margin
                 )
             )
         transforms.append(monai.transforms.EnsureTyped(self.load_keys))
@@ -650,7 +641,6 @@ class SSLTransforms(TransformMixin):
     non_adc_keys: tuple[str]
     target_spacing: tuple[float]
     crop_size: tuple[int] = None
-    pad_size: tuple[int] = None
     resize_size: tuple[int] = None
     image_crop_from_mask: str | None = None
     in_channels: int = 1
@@ -750,13 +740,13 @@ class SSLTransforms(TransformMixin):
                     mode=spacing_mode,
                 )
             )
-        if self.pad_size is not None:
-            transforms.append(
-                monai.transforms.SpatialPadd(
-                    self.mask_inclusive_keys, [int(j) for j in self.pad_size]
-                )
-            )
         if self.image_crop_from_mask is not None:
+            if self.crop_size is not None:
+                transforms.append(
+                    monai.transforms.SpatialPadd(
+                        self.mask_inclusive_keys, self.crop_size_with_margin
+                    )
+                )
             transforms.append(
                 CropFromMaskd(
                     self.mask_inclusive_keys,
@@ -766,8 +756,8 @@ class SSLTransforms(TransformMixin):
             )
         elif self.crop_size is not None:
             transforms.append(
-                monai.transforms.CenterSpatialCropd(
-                    self.all_keys, [int(j) for j in self.crop_size_with_margin]
+                monai.transforms.ResizeWithPadOrCropd(
+                    self.mask_inclusive_keys, self.crop_size_with_margin
                 )
             )
         if self.resize_size is not None:
@@ -786,16 +776,16 @@ class SSLTransforms(TransformMixin):
 
     def post_transforms(self):
         transforms = []
-        if self.image_crop_from_mask is not None:
-            transforms.append(
-                monai.transforms.DeleteItemsd([self.image_crop_from_mask])
-            )
         if self.crop_size is not None:
             transforms.append(
                 monai.transforms.CenterSpatialCropd(
                     self.mask_inclusive_keys,
                     [int(j) for j in self.crop_size],
                 )
+            )
+        if self.image_crop_from_mask is not None:
+            transforms.append(
+                monai.transforms.DeleteItemsd([self.image_crop_from_mask])
             )
         for keys, output_key in zip(self.concat_keys, self.output_keys):
             transforms.append(monai.transforms.ConcatItemsd(keys, output_key))

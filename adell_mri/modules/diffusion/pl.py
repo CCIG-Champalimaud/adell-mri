@@ -553,7 +553,7 @@ class DiffusionUNetPL(DiffusionModelUNet, pl.LightningModule):
                     "the concatenated conditioning must have the same "
                     "spatial size as the input image (got conditioning "
                     "shape {} and image shape {}); check the "
-                    "crop_size/pad_size and input_image_keys/"
+                    "crop_size and input_image_keys/"
                     "input_mask_keys settings".format(
                         list(concat_condition.shape[2:]),
                         list(image.shape[2:]),

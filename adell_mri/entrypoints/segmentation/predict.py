@@ -49,7 +49,6 @@ def main(arguments):
             "target_spacing",
             "resize_size",
             "resize_keys",
-            "pad_size",
             "crop_size",
             "bottleneck_classification",
             "possible_labels",
@@ -214,7 +213,6 @@ def main(arguments):
             all_feature_params,
             encoder,
             crop_size=args.crop_size,
-            pad_size=args.pad_size,
             resize_size=args.resize_size,
         )
     )

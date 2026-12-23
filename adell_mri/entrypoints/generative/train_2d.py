@@ -85,7 +85,6 @@ def main(arguments):
             "augment_args",
             "subsample_size",
             "target_spacing",
-            "pad_size",
             "crop_size",
             "config_file",
             "overrides",
@@ -260,7 +259,6 @@ def main(arguments):
         "mask_classes": args.mask_classes,
         "target_spacing": args.target_spacing,
         "crop_size": args.crop_size,
-        "pad_size": args.pad_size,
         "n_dim": 2,
         "cat_keys": args.cat_condition_keys,
         "num_keys": args.num_condition_keys,
@@ -466,7 +464,7 @@ def main(arguments):
     )
 
     if pl_logger is not None:
-        size = return_first_not_none(args.pad_size, args.crop_size)
+        size = args.crop_size
         size = [int(x) for x in size]
         if args.model_type == "gan":
             callbacks.append(

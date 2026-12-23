@@ -64,7 +64,6 @@ def main(arguments):
             "cache_rate",
             "target_spacing",
             "resample_to",
-            "pad_size",
             "crop_size",
             "subsample_size",
             "batch_size",

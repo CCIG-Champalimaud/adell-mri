@@ -27,7 +27,6 @@ TRANSFORM_ARGUMENTS = {
     "aux_key_net": None,
     "feature_key_net": None,
     "resize_size": None,
-    "pad_size": None,
     "crop_size": None,
     "random_crop_size": None,
     "label_mode": "binary",

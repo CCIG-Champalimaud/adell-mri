@@ -79,7 +79,6 @@ def main(arguments):
             ("target_spacing", "target_spacing", {"required": True}),
             "resize_size",
             "resize_keys",
-            "pad_size",
             "crop_size",
             "random_crop_size",
             "n_crops",
@@ -172,8 +171,6 @@ def main(arguments):
         args.resize_size = [round(x) for x in args.resize_size]
     if args.crop_size is not None:
         args.crop_size = [round(x) for x in args.crop_size]
-    if args.pad_size is not None:
-        args.pad_size = [round(x) for x in args.pad_size]
     if args.random_crop_size is not None:
         args.random_crop_size = [round(x) for x in args.random_crop_size]
     label_mode = "binary" if n_classes == 2 else "cat"
@@ -243,7 +240,6 @@ def main(arguments):
             "aux_key_net": [],
             "feature_key_net": [],
             "resize_size": args.resize_size,
-            "pad_size": args.pad_size,
             "crop_size": args.crop_size,
             "random_crop_size": args.random_crop_size,
             "label_mode": label_mode,
@@ -520,7 +516,7 @@ def main(arguments):
         module_2d = torch.jit.load(args.module_path, map_location=args.dev)
         module_2d.requires_grad = False
         module_2d = module_2d.eval()
-        size = get_first(args.random_crop_size, args.crop_size, args.pad_size)
+        size = get_first(args.random_crop_size, args.crop_size)
         unet = MIMUNetPL(
             module=module_2d,
             n_classes=n_classes,

@@ -25,7 +25,6 @@ def _make_ssl_transforms(
         non_adc_keys=(IMAGE_KEY,),
         target_spacing=None,
         crop_size=crop_size[:n_dim],
-        pad_size=None,
         in_channels=1,
         n_dim=n_dim,
         skip_augmentations=skip_augmentations,
@@ -116,13 +115,12 @@ def test_ssl_transforms_3d_mask_crop_with_augmentations():
     assert output["augmented_image_2"].shape == (1, 32, 32, 32)
 
 
-def test_ssl_transforms_3d_mask_crop_boundary_with_pad():
+def test_ssl_transforms_3d_mask_crop_padded_to_crop_size():
     """
-    The pad must be applied before the mask crop (as in
-    ClassificationTransforms) so that masks near the image boundary are
-    fully contained in the crop.
+    Images smaller than the crop size are padded to the crop size before
+    the mask crop, keeping the mask within the cropped region.
     """
-    spatial = (32, 32, 32)
+    spatial = (16, 16, 16)
     mask_slices = [slice(0, 8), slice(0, 8), slice(0, 8)]
     image = torch.zeros(1, *spatial)
     image[tuple([slice(None)] + mask_slices)] = 1.0
@@ -137,7 +135,6 @@ def test_ssl_transforms_3d_mask_crop_boundary_with_pad():
         non_adc_keys=(IMAGE_KEY,),
         target_spacing=None,
         crop_size=(16, 16, 16),
-        pad_size=(64, 64, 64),
         in_channels=1,
         n_dim=3,
         skip_augmentations=True,
@@ -155,15 +152,11 @@ def test_ssl_transforms_3d_mask_crop_boundary_with_pad():
     output = transforms(sample)
 
     assert output["image"].shape == (1, 16, 16, 16)
-    # the image and the mask are padded (centred) to 64^3 so the mask moves
-    # to 16:24, the mask crop covers 4:36 and the final centre crop covers
-    # 12:28
-    expected = torch.zeros(1, 64, 64, 64)
-    padded_slices = [slice(16, 24)] * 3
-    expected[tuple([slice(None)] + padded_slices)] = 1.0
-    expected = expected[
-        (slice(None), slice(12, 28), slice(12, 28), slice(12, 28))
-    ]
+    # the image is padded (centred) to 32^3 so the mask moves to 8:16, the
+    # mask crop covers the full padded volume and the final centre crop
+    # covers 8:24
+    expected = torch.zeros(1, 16, 16, 16)
+    expected[tuple([slice(None)] + [slice(0, 8)] * 3)] = 1.0
     assert torch.allclose(output["image"], expected)
     assert MASK_KEY not in output, "mask key should be deleted from output"
 
@@ -188,7 +181,6 @@ def test_ssl_transforms_center_crop_unchanged():
         non_adc_keys=(IMAGE_KEY,),
         target_spacing=None,
         crop_size=(16, 16, 16),
-        pad_size=None,
         in_channels=1,
         n_dim=3,
         skip_augmentations=True,

@@ -177,7 +177,6 @@ def test_classification_transforms_center_crop():
         clinical_feature_keys=(),
         target_spacing=None,
         crop_size=(16, 16, 16),
-        pad_size=None,
     )
 
     transforms = monai.transforms.Compose(
@@ -209,7 +208,6 @@ def test_classification_transforms_resampling_center_crop():
         clinical_feature_keys=(),
         target_spacing=(0.5, 0.5, 0.5),
         crop_size=(16, 16, 16),
-        pad_size=None,
     )
 
     transforms = monai.transforms.Compose(
@@ -246,7 +244,6 @@ def test_classification_transforms_mask_crop():
         clinical_feature_keys=(),
         target_spacing=None,
         crop_size=(16, 16, 16),
-        pad_size=None,
         image_crop_from_mask=MASK_KEY,
         mask_key=MASK_KEY,
     )
@@ -285,7 +282,6 @@ def test_classification_transforms_full_pipeline():
         clinical_feature_keys=(),
         target_spacing=(0.8, 0.8, 0.8),
         crop_size=(16, 16, 16),
-        pad_size=None,
         image_crop_from_mask=MASK_KEY,
         mask_key=MASK_KEY,
     )
@@ -329,7 +325,6 @@ def test_classification_transforms_mask_crop_with_inverse():
         clinical_feature_keys=(),
         target_spacing=None,
         crop_size=(16, 16, 16),
-        pad_size=None,
         image_crop_from_mask=MASK_KEY,
         mask_key=MASK_KEY,
     )

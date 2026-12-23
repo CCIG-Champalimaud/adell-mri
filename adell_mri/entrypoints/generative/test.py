@@ -165,7 +165,6 @@ def build_transform_arguments(args: Any) -> dict[str, Any]:
         "mask_classes": args.mask_classes,
         "target_spacing": args.target_spacing,
         "crop_size": args.crop_size,
-        "pad_size": args.pad_size,
         "cat_keys": args.cat_condition_keys,
         "num_keys": args.num_condition_keys,
     }
@@ -334,7 +333,6 @@ def main(arguments, feature_extractor: torch.nn.Module | None = None):
             "cache_rate",
             "subsample_size",
             "target_spacing",
-            "pad_size",
             "crop_size",
             ("config_file", "config_file", {"required": False}),
             "overrides",
@@ -488,16 +486,7 @@ def main(arguments, feature_extractor: torch.nn.Module | None = None):
         size = resolve_generation_size(
             model_type,
             latent_shape,
-            (
-                []
-                if model_type == "ldm"
-                else [
-                    int(i)
-                    for i in return_first_not_none(
-                        args.crop_size, args.pad_size
-                    )
-                ]
-            ),
+            ([] if model_type == "ldm" else [int(i) for i in args.crop_size]),
         )
         with torch.inference_mode():
             outputs.n_generated = generate_unconditional_samples(

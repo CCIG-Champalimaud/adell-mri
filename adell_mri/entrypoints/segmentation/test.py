@@ -166,13 +166,25 @@ def main(arguments):
         "feature_key_net": feature_key_net,
         "resize_size": args.resize_size,
         "crop_size": args.crop_size,
-        "pad_size": args.sliding_window_size,
         "label_mode": label_mode,
         "fill_missing": args.missing_to_empty is not None,
         "brunet": args.net_type == "brunet",
     }
 
-    transforms = SegmentationTransforms(**transform_arguments).transforms()
+    transform_factory = SegmentationTransforms(**transform_arguments)
+    transforms = transform_factory.transforms()
+
+    if args.sliding_window_size is not None:
+        transforms = monai.transforms.Compose(
+            [
+                *transform_factory.pre_transforms(),
+                monai.transforms.SpatialPadd(
+                    transform_arguments["all_keys"],
+                    args.sliding_window_size,
+                ),
+                *transform_factory.post_transforms(),
+            ]
+        )
 
     if network_config["spatial_dimensions"] == 2:
         transforms.append(SlicesToFirst(["image", "mask"]))
@@ -212,8 +224,11 @@ def main(arguments):
         all_feature_params,
         encoder,
         picai_eval=args.picai_eval,
-        crop_size=args.crop_size,
-        pad_size=args.sliding_window_size,
+        crop_size=(
+            args.crop_size
+            if args.crop_size is not None
+            else args.sliding_window_size
+        ),
         resize_size=args.resize_size,
     )
 

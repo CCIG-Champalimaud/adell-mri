@@ -58,7 +58,6 @@ def test_generation_transforms_conditioning(nifti_files, n_dim):
         mask_classes=[3],
         target_spacing=[1.0, 1.0, 1.0],
         crop_size=[16, 16, 16],
-        pad_size=[20, 20, 20],
         n_dim=n_dim,
     )
     transforms = Compose(factory.transforms())
@@ -79,7 +78,6 @@ def test_generation_transforms_no_conditioning(nifti_files):
         keys=["t1"],
         image_keys=["t1"],
         crop_size=[16, 16, 16],
-        pad_size=[20, 20, 20],
     )
     transforms = Compose(factory.transforms())
     out = transforms({"t1": nifti_files["t1"]})

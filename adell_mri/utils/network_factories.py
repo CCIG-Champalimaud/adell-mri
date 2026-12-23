@@ -526,7 +526,6 @@ def get_segmentation_network(
     train_loader_call: Callable = None,
     random_crop_size: list[int] = None,
     crop_size: list[int] = None,
-    pad_size: list[int] = None,
     resize_size: list[int] = None,
     semi_supervised: bool = False,
     max_steps_optim: int = None,
@@ -562,7 +561,6 @@ def get_segmentation_network(
         random_crop_size (list[int], optional): the random crop size. Defaults
             to None.
         crop_size (list[int], optional): the crop size. Defaults to None.
-        pad_size (list[int], optional): the pad size. Defaults to None.
         resize_size (list[int], optional): the resize size. Defaults to None.
         semi_supervised (bool, optional): whether to use semi-supervised
             learning. Defaults to False.
@@ -588,7 +586,7 @@ def get_segmentation_network(
             if size is not None:
                 return size
 
-    size = get_size(random_crop_size, crop_size, pad_size, resize_size)
+    size = get_size(random_crop_size, crop_size, resize_size)
 
     boilerplate = dict(
         training_dataloader_call=train_loader_call,

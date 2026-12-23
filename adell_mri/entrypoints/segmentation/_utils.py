@@ -161,7 +161,6 @@ def build_network_args(
     deep_supervision: bool = False,
     semi_supervised: bool = False,
     crop_size: Any = None,
-    pad_size: Any = None,
     resize_size: Any = None,
     train_loader_call: Any = None,
     random_crop_size: Any = None,
@@ -192,7 +191,6 @@ def build_network_args(
         semi_supervised (bool, optional): whether semi-supervised
             training is used. Defaults to False.
         crop_size (Any, optional): crop size. Defaults to None.
-        pad_size (Any, optional): pad size. Defaults to None.
         resize_size (Any, optional): resize size. Defaults to None.
         train_loader_call (Any, optional): training data loader callable.
             Defaults to None.
@@ -221,7 +219,6 @@ def build_network_args(
         train_loader_call=train_loader_call,
         random_crop_size=random_crop_size,
         crop_size=crop_size,
-        pad_size=pad_size,
         resize_size=resize_size,
         semi_supervised=semi_supervised,
     )

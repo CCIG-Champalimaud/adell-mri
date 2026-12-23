@@ -54,7 +54,6 @@ def main(arguments):
             "image_keys",
             ("adc_keys", "adc_image_keys"),
             "target_spacing",
-            "pad_size",
             "crop_size",
             "random_crop_size",
             "different_crop",
@@ -149,7 +148,7 @@ def main(arguments):
             roi_size = args.crop_size
         else:
             raise ValueError(
-                "Either random_crop_size, pad_size or crop_size must be defined."
+                "Either random_crop_size or crop_size must be defined."
             )
     else:
         roi_size = [int(x) for x in args.random_crop_size]
@@ -162,7 +161,6 @@ def main(arguments):
         "non_adc_keys": non_adc_keys,
         "target_spacing": args.target_spacing,
         "crop_size": args.crop_size,
-        "pad_size": args.pad_size,
         "in_channels": 1,
         "n_dim": 3,
         "skip_augmentations": is_ijepa,

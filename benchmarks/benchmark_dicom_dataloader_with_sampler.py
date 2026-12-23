@@ -33,7 +33,6 @@ if __name__ == "__main__":
         non_adc_keys=["image"],
         target_spacing=None,
         crop_size=None,
-        pad_size=args.crop_size,
         n_dim=2,
     )
     augmentations = get_augmentations_ssl(

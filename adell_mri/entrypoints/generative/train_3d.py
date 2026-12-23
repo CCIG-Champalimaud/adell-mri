@@ -137,7 +137,6 @@ def main(arguments):
             "val_from_train",
             "test_from_train",
             "target_spacing",
-            "pad_size",
             "crop_size",
             "config_file",
             "overrides",
@@ -295,7 +294,6 @@ def main(arguments):
         "mask_classes": args.mask_classes,
         "target_spacing": args.target_spacing,
         "crop_size": args.crop_size,
-        "pad_size": args.pad_size,
         "cat_keys": args.cat_condition_keys,
         "num_keys": args.num_condition_keys,
     }
@@ -678,7 +676,7 @@ def main(arguments):
         if args.model_type == "ldm":
             size = list(latent_shape[1:])
         else:
-            size = return_first_not_none(args.pad_size, args.crop_size)
+            size = args.crop_size
             size = [int(x) for x in size][:spatial_dims]
         if args.model_type == "gan":
             callbacks.append(

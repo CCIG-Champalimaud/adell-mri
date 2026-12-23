@@ -78,7 +78,6 @@ def main(arguments):
             "excluded_ids",
             "cache_rate",
             "subsample_size",
-            "pad_size",
             "crop_size",
             ("config_file", "config_file", {"required": False}),
             "overrides",
@@ -242,12 +241,7 @@ def main(arguments):
 
     elif args.n_samples_gen is not None:
         image_shape = (
-            []
-            if model_type == "ldm"
-            else [
-                int(i)
-                for i in return_first_not_none(args.crop_size, args.pad_size)
-            ]
+            [] if model_type == "ldm" else [int(i) for i in args.crop_size]
         )
         size = resolve_generation_size(model_type, latent_shape, image_shape)
         generate_unconditional_samples(

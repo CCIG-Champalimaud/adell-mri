@@ -60,7 +60,6 @@ def main(arguments):
             "filter_on_keys",
             "target_spacing",
             "resample_to",
-            "pad_size",
             "crop_size",
             "subsample_size",
             "batch_size",
