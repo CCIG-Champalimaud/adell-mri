@@ -887,7 +887,6 @@ class LinearEmbedding(torch.nn.Module):
                 X = move_axis(X, 1, -1)
             else:
                 X = self.conv(X)
-        print(X.shape)
         X = self.rearrange(X)
         if (no_pos_embed is False) and (self.use_pos_embed is True):
             X = X + self.positional_embedding
