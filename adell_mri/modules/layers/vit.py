@@ -191,17 +191,17 @@ def generate_mask(
 ) -> torch.Tensor:
     """
     Masks the attention in a self-attention module in shifted inputs. A
-        generalization of the mask generation in [1] for 2 and 3 dimensions.
+    generalization of the mask generation in [1] for 2 and 3 dimensions.
 
-        [1] https://github.com/microsoft/Swin-Transformer/blob/main/models/swin_transformer.py
+    [1] https://github.com/microsoft/Swin-Transformer/blob/main/models/swin_transformer.py
 
-        Args:
-            image_size (Size2dOr3d): size of image.
-            window_size (Size2dOr3d): size of window.
-            shift_size (Size2dOr3d): size of the shift.
+    Args:
+        image_size (Size2dOr3d): size of image.
+        window_size (Size2dOr3d): size of window.
+        shift_size (Size2dOr3d): size of the shift.
 
-        Returns:
-            torch.Tensor: tensor used to mask attention outputs.
+    Returns:
+        torch.Tensor: tensor used to mask attention outputs.
     """
     if isinstance(window_size, list) is False:
         window_size = [window_size for _ in image_size]
@@ -411,23 +411,23 @@ class SliceLinearEmbedding(torch.nn.Module):
 class LinearEmbedding(torch.nn.Module):
     """
     Linearly embeds images as described in the vision transformer paper
-        [1]. Essentially, it rearranges a given image of size [b,c,h,w] with a
-        given patch size [p1,p2] such that the output is
-        [b,c*(h//p1)*(w//p2),p1*p2]. This class also features the operations
-        necessary to i) reverse this operation and ii) "reverse" this operation
-        considering that the output has to be a downscaled version of the input
-        as described in the UNETR paper [2]. The convolutional embeding method
-        was inspired by the PatchEmbeddingBlock in MONAI [3] but I reworked it
-        so that it *always* uses einops, making operations more easily
-        reversible.
+    [1]. Essentially, it rearranges a given image of size [b,c,h,w] with a
+    given patch size [p1,p2] such that the output is
+    [b,c*(h//p1)*(w//p2),p1*p2]. This class also features the operations
+    necessary to i) reverse this operation and ii) "reverse" this operation
+    considering that the output has to be a downscaled version of the input
+    as described in the UNETR paper [2]. The convolutional embeding method
+    was inspired by the PatchEmbeddingBlock in MONAI [3] but I reworked it
+    so that it *always* uses einops, making operations more easily
+    reversible.
 
-        Here, I also included an argument that enables the support of windows as
-        in SWIN.
+    Here, I also included an argument that enables the support of windows as
+    in SWIN.
 
-        [1] https://arxiv.org/pdf/2010.11929.pdf
-        [2] https://arxiv.org/pdf/2103.10504.pdf
-        [3] https://docs.monai.io/en/stable/_modules/monai/networks/blocks/patchembedding.html
-        [4] https://arxiv.org/pdf/2103.14030.pdf
+    [1] https://arxiv.org/pdf/2010.11929.pdf
+    [2] https://arxiv.org/pdf/2103.10504.pdf
+    [3] https://docs.monai.io/en/stable/_modules/monai/networks/blocks/patchembedding.html
+    [4] https://arxiv.org/pdf/2103.14030.pdf
     """
 
     def __init__(
@@ -773,13 +773,13 @@ class LinearEmbedding(torch.nn.Module):
     def rearrange(self, X: torch.Tensor) -> torch.Tensor:
         """
         Applies einops.rearrange given the parameters inferred in
-                self.get_einop_params.
+        self.get_einop_params.
 
-                Args:
-                    X (torch.Tensor): a tensor of size (b,c,h,w,(d))
+        Args:
+            X (torch.Tensor): a tensor of size (b,c,h,w,(d))
 
-                Returns:
-                    torch.Tensor: a tensor of size (b,h*x,w*y,(d*z))
+        Returns:
+            torch.Tensor: a tensor of size (b,h*x,w*y,(d*z))
         """
         if self.embed_method == "linear":
             X = self.einop_rearrange(X)
@@ -791,15 +791,15 @@ class LinearEmbedding(torch.nn.Module):
     def rearrange_inverse_basic(self, X: torch.Tensor) -> torch.Tensor:
         """
         Reverses the self.rearrange operation using the parameters inferred
-                in self.get_einop_params.
+        in self.get_einop_params.
 
-                Args:
-                    X (torch.Tensor): a tensor of size (b,h*x,w*y,(d*z))
-                    kwargs: arguments that will be appended to self.einop_dict (only
-                        works with embed_method == "linear").
+        Args:
+            X (torch.Tensor): a tensor of size (b,h*x,w*y,(d*z))
+            kwargs: arguments that will be appended to self.einop_dict (only
+                works with embed_method == "linear").
 
-                Returns:
-                    x torch.Tensor: a tensor of size (b,c,h,w,(d))
+        Returns:
+            x torch.Tensor: a tensor of size (b,c,h,w,(d))
         """
         if self.embed_method == "linear":
             X = self.map_to_in(X)
@@ -811,15 +811,15 @@ class LinearEmbedding(torch.nn.Module):
     def rearrange_inverse(self, X: torch.Tensor, **kwargs) -> torch.Tensor:
         """
         Reverses the self.rearrange operation using the parameters inferred
-                in self.get_einop_params.
+        in self.get_einop_params.
 
-                Args:
-                    X (torch.Tensor): a tensor of size (b,h*x,w*y,(d*z))
-                    kwargs: arguments that will be appended to self.einop_dict (only
-                        works with embed_method == "linear").
+        Args:
+            X (torch.Tensor): a tensor of size (b,h*x,w*y,(d*z))
+            kwargs: arguments that will be appended to self.einop_dict (only
+                works with embed_method == "linear").
 
-                Returns:
-                    x torch.Tensor: a tensor of size (b,c,h,w,(d))
+        Returns:
+            x torch.Tensor: a tensor of size (b,c,h,w,(d))
         """
         X = self.map_to_in(X)
         einop_dict = deepcopy(self.einop_dict_l)
@@ -887,6 +887,7 @@ class LinearEmbedding(torch.nn.Module):
                 X = move_axis(X, 1, -1)
             else:
                 X = self.conv(X)
+        print(X.shape)
         X = self.rearrange(X)
         if (no_pos_embed is False) and (self.use_pos_embed is True):
             X = X + self.positional_embedding
@@ -1250,7 +1251,8 @@ class SWINTransformerBlock(torch.nn.Module):
 
 class TransformerBlockStack(torch.nn.Module):
     """
-    Convenience function that stacks a series of transformer blocks."""
+    Convenience function that stacks a series of transformer blocks.
+    """
 
     def __init__(
         self,
@@ -1604,11 +1606,11 @@ class SWINTransformerBlockStack(torch.nn.Module):
 class ViT(torch.nn.Module):
     """
     Vision transformer module. Put more simply, it is the
-        concatenation of a LinearEmbedding and a TransformberBlockStack [1]. This
-        model includes the possibility of PatchErasing regularization [2].
+    concatenation of a LinearEmbedding and a TransformberBlockStack [1]. This
+    model includes the possibility of PatchErasing regularization [2].
 
-        [1] https://arxiv.org/abs/2010.11929
-        [2] https://arxiv.org/abs/2209.15006
+    [1] https://arxiv.org/abs/2010.11929
+    [2] https://arxiv.org/abs/2209.15006
     """
 
     def __init__(
