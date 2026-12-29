@@ -13,10 +13,10 @@ import torch.nn.functional as F
 from monai.inferers import DiffusionInferer
 from monai.losses import PerceptualLoss
 from monai.metrics import SSIMMetric
-from monai.networks.nets import DiffusionModelUNet
 from monai.networks.schedulers.ddpm import DDPMPredictionType
 
 from adell_mri.constants import DEFAULT_SEED
+from adell_mri.modules.diffusion.diffusion_model_unet import DiffusionModelUNet
 from adell_mri.modules.diffusion.embedder import Embedder
 from adell_mri.modules.diffusion.scheduler import DDPMScheduler
 from adell_mri.modules.learning_rate import CosineAnnealingWithWarmupLR
