@@ -12,6 +12,9 @@ the noise directly on the target device instead.
 import torch
 from monai.networks.schedulers.ddpm import DDPMPredictionType
 from monai.networks.schedulers.ddpm import DDPMScheduler as _DDPMScheduler
+from monai.networks.schedulers.rectified_flow import (
+    RFlowScheduler as _RFlowScheduler,
+)
 
 
 class DDPMScheduler(_DDPMScheduler):
@@ -129,3 +132,23 @@ class DDPMScheduler(_DDPMScheduler):
         pred_prev_sample = pred_prev_sample + variance
 
         return pred_prev_sample, pred_original_sample
+
+
+class RFlowScheduler(_RFlowScheduler):
+    """
+    Drop-in wrapper for
+    :class:`monai.networks.schedulers.rectified_flow.RFlowScheduler`
+    (rectified flow / flow matching). The upstream scheduler only exposes the
+    inference timestep grid after ``set_timesteps`` is called, while the DDPM
+    schedulers expose it at construction time; the grid is pre-computed here
+    so that sampling code shared between the two families works unchanged.
+    Sample clipping is disabled (the rectified flow path is unbounded) so
+    that ``clip_sample`` can be consulted uniformly.
+    """
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.clip_sample = False
+        self.set_timesteps(
+            num_inference_steps=self.num_train_timesteps, device=None
+        )
