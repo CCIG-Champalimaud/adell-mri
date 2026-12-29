@@ -1,9 +1,12 @@
 """
-Hard-coded diffusion recipes for voxel-space DDPM and latent diffusion.
+Hard-coded diffusion recipes for voxel-space DDPM, latent diffusion and
+flow matching.
 """
 
 from dataclasses import dataclass, field
 from typing import Any
+
+from adell_mri.modules.diffusion.scheduler import DDPMScheduler, RFlowScheduler
 
 
 @dataclass(frozen=True)
@@ -20,6 +23,9 @@ class DiffusionRecipe:
             disables Min-SNR weighting.
         latent_std_decay (float | None, optional): decay for the latent
             standard deviation EMA. Only used for latent diffusion.
+        scheduler_class (type, optional): scheduler class used to instantiate
+            the scheduler. Defaults to
+            :class:`adell_mri.modules.diffusion.scheduler.DDPMScheduler`.
     """
 
     name: str
@@ -27,6 +33,7 @@ class DiffusionRecipe:
     scheduler_config: dict[str, Any] = field(default_factory=dict)
     min_snr_gamma: float | None = None
     latent_std_decay: float | None = None
+    scheduler_class: type = DDPMScheduler
 
     def resolve(
         self,
@@ -115,9 +122,28 @@ LDM_RECIPE = DiffusionRecipe(
     latent_std_decay=0.99,
 )
 
+# Rectified flow / flow matching. Timestep weighting during training uses a
+# logit-normal distribution (SD3-style, weighted towards mid timesteps); the
+# path is linear and the model is trained to predict the velocity field
+# ``x_0 - epsilon``. Sampling integrates the ODE deterministically with
+# Euler steps.
+FLOW_MATCHING_RECIPE = DiffusionRecipe(
+    name="flow_matching",
+    diffusion_steps=1000,
+    scheduler_config={
+        "use_discrete_timesteps": True,
+        "sample_method": "logit-normal",
+        "loc": 0.0,
+        "scale": 1.0,
+    },
+    min_snr_gamma=None,
+    scheduler_class=RFlowScheduler,
+)
+
 RECIPES = {
     DDPM_RECIPE.name: DDPM_RECIPE,
     LDM_RECIPE.name: LDM_RECIPE,
+    FLOW_MATCHING_RECIPE.name: FLOW_MATCHING_RECIPE,
 }
 
 
@@ -126,7 +152,7 @@ def get_recipe(name: str) -> DiffusionRecipe:
     Returns a diffusion recipe by name.
 
     Args:
-        name (str): recipe name (``ddpm`` or ``ldm``).
+        name (str): recipe name (``ddpm``, ``ldm`` or ``flow_matching``).
 
     Returns:
         DiffusionRecipe: the requested recipe.
