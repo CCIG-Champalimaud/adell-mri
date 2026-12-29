@@ -18,7 +18,7 @@ from monai.networks.schedulers.ddpm import DDPMPredictionType
 from adell_mri.constants import DEFAULT_SEED
 from adell_mri.modules.diffusion.diffusion_model_unet import DiffusionModelUNet
 from adell_mri.modules.diffusion.embedder import Embedder
-from adell_mri.modules.diffusion.scheduler import DDPMScheduler
+from adell_mri.modules.diffusion.scheduler import DDPMScheduler, RFlowScheduler
 from adell_mri.modules.learning_rate import CosineAnnealingWithWarmupLR
 from adell_mri.utils.optimizer_factory import OPTIMIZER_EPS_DEFAULT
 from adell_mri.utils.torch_utils import get_global_rank, meta_tensors_to_tensors
@@ -190,6 +190,10 @@ class DiffusionUNetPL(DiffusionModelUNet, pl.LightningModule):
         Returns:
             torch.Tensor: prediction target.
         """
+        if isinstance(self.scheduler, RFlowScheduler):
+            # rectified flow: velocity along the linear interpolation path
+            # x_t = (1 - t / N) * x_0 + (t / N) * noise
+            return x_0 - noise
         alpha_prod = self.alpha_coefficients(x_0, timesteps)
         if self.scheduler.prediction_type == DDPMPredictionType.SAMPLE:
             return x_0
@@ -211,7 +215,10 @@ class DiffusionUNetPL(DiffusionModelUNet, pl.LightningModule):
             torch.Tensor | None: per-sample weights, or None when Min-SNR is
                 disabled.
         """
-        if self.min_snr_gamma is None:
+        if self.min_snr_gamma is None or isinstance(
+            self.scheduler, RFlowScheduler
+        ):
+            # Min-SNR weighting is undefined on the linear rectified-flow path
             return None
         alpha_prod = self.alpha_coefficients(x, timesteps)
         snr = alpha_prod / (1.0 - alpha_prod).clamp_min(1e-8)
@@ -268,6 +275,9 @@ class DiffusionUNetPL(DiffusionModelUNet, pl.LightningModule):
         """
         Generates a tensor of random integer values between 0 and
         `self.noise_steps` with the same batch size as the input tensor `x`.
+        Rectified flow schedulers configured with the logit-normal sampling
+        method use weighted timesteps (SD3-style, concentrated towards the
+        middle of the noise-level range) instead.
 
         Args:
             x (torch.Tensor): The input tensor whose batch size will be used to
@@ -277,6 +287,11 @@ class DiffusionUNetPL(DiffusionModelUNet, pl.LightningModule):
             torch.Tensor: A tensor of random integer values between 0 and
                 `self.noise_steps` with the same batch size as `x`.
         """
+        if (
+            isinstance(self.scheduler, RFlowScheduler)
+            and self.scheduler.sample_method == "logit-normal"
+        ):
+            return self.scheduler.sample_timesteps(x).long()
         return torch.randint(
             0,
             self.noise_steps,
@@ -398,6 +413,11 @@ class DiffusionUNetPL(DiffusionModelUNet, pl.LightningModule):
         Returns:
             torch.Tensor: predicted clean sample.
         """
+        if isinstance(self.scheduler, RFlowScheduler):
+            # rectified flow: x_hat_0 = x_t + v * t / N
+            return x + model_output * (
+                timesteps / self.scheduler.num_train_timesteps
+            ).view(-1, *([1] * (x.ndim - 1)))
         alpha_prod = self.scheduler.alphas_cumprod.to(x.device)[timesteps]
         shape = (-1, *([1] * (x.ndim - 1)))
         sqrt_alpha = alpha_prod.sqrt().view(shape)
