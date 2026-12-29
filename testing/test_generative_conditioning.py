@@ -17,6 +17,7 @@ from adell_mri.modules.diffusion.pl import (
     DiffusionUNetPL,
     resize_concat_condition,
 )
+from adell_mri.modules.diffusion.scheduler import RFlowScheduler
 from adell_mri.modules.gan.discriminator import Discriminator
 from adell_mri.modules.gan.pl import GANPL
 from adell_mri.modules.gan.unet_generator import UNetGenerator
@@ -326,6 +327,110 @@ def test_diffusioninfererskipsteps_sample_iter():
     )
     assert len(steps) == scheduler.num_train_timesteps
     assert all(s.shape == torch.Size([2, 1, 16, 16]) for s in steps)
+
+
+def _flow_matching_model(embedder=None):
+    scheduler = RFlowScheduler(num_train_timesteps=10)
+    inferer = DiffusionInfererSkipSteps(scheduler)
+    return DiffusionUNetPL(
+        inferer=inferer,
+        scheduler=scheduler,
+        embedder=embedder,
+        spatial_dims=2,
+        in_channels=3,
+        out_channels=1,
+        num_res_blocks=1,
+        channels=[32, 32],
+        norm_num_groups=8,
+        attention_levels=(True, True),
+        with_conditioning=True,
+        cross_attention_dim=16,
+        concat_condition_key="cat_conditioning",
+        n_epochs=10,
+    )
+
+
+def test_diffusionunetpl_flow_matching_training_step():
+    model = _flow_matching_model()
+    x = torch.randn([2, 1, 16, 16])
+    concat = torch.rand([2, 2, 16, 16])
+    context = torch.rand([2, 1, 16])
+    loss = model.step(x, context=context, concat_condition=concat)
+    assert loss.ndim == 0
+    assert torch.isfinite(loss)
+
+
+def test_flow_matching_sampler_integrates_constant_velocity():
+    """
+    With a stub model predicting a constant velocity field ``c``, the Euler
+    ODE integration over the full grid must move the sample by exactly
+    ``c * sum(dt) = c`` (the grid spans t = N to t = 0).
+    """
+    scheduler = RFlowScheduler(num_train_timesteps=10)
+    inferer = DiffusionInfererSkipSteps(scheduler)
+    velocity = 0.5
+    stub = lambda **kwargs: torch.full_like(kwargs["x"], velocity)  # noqa: E731
+    noise = torch.randn([2, 1, 16, 16])
+    out = inferer.sample(
+        input_noise=noise,
+        diffusion_model=stub,
+        scheduler=scheduler,
+        verbose=False,
+    )
+    torch.testing.assert_close(out, noise + velocity, rtol=1e-5, atol=1e-6)
+
+
+def test_flow_matching_sampler_zero_velocity_is_identity():
+    scheduler = RFlowScheduler(num_train_timesteps=10)
+    inferer = DiffusionInfererSkipSteps(scheduler)
+    stub = lambda **kwargs: torch.zeros_like(kwargs["x"])  # noqa: E731
+    noise = torch.randn([2, 1, 16, 16])
+    out = inferer.sample(
+        input_noise=noise,
+        diffusion_model=stub,
+        scheduler=scheduler,
+        verbose=False,
+    )
+    torch.testing.assert_close(out, noise)
+
+
+def test_flow_matching_sample_iter_skip_steps():
+    model = _flow_matching_model().eval()
+    inferer = model.inferer
+    concat = torch.zeros([2, 2, 16, 16])
+    context = torch.rand([2, 1, 16])
+    steps = list(
+        inferer.sample_iter(
+            input_noise=torch.randn([2, 1, 16, 16]),
+            diffusion_model=model,
+            scheduler=model.scheduler,
+            conditioning=context,
+            concat_condition=concat,
+            skip_steps=5,
+            verbose=False,
+        )
+    )
+    assert len(steps) == 5
+    assert all(torch.isfinite(s).all() for s in steps)
+
+
+def test_flow_matching_mixed_with_guidance():
+    model = _flow_matching_model().eval()
+    inferer = model.inferer
+    concat = torch.zeros([2, 2, 16, 16])
+    context = torch.rand([2, 1, 16])
+    unconditioning = torch.rand([2, 1, 16])
+    out = inferer.sample(
+        input_noise=torch.randn([2, 1, 16, 16]),
+        diffusion_model=model,
+        scheduler=model.scheduler,
+        conditioning=context,
+        concat_condition=concat,
+        unconditioning=unconditioning,
+        guidance_strength=1.0,
+    )
+    assert list(out.shape) == [2, 1, 16, 16]
+    assert torch.isfinite(out).all()
 
 
 def test_diffusioninfererskipsteps_mixed_with_guidance():
