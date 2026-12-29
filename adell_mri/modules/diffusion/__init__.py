@@ -10,10 +10,7 @@ from adell_mri.modules.diffusion.diffusion_process import (
     scaled_linear_beta_schedule,
     sigmoid_beta_schedule,
 )
-from adell_mri.modules.diffusion.unet import (
-    DiffusionUNet,
-    get_timestep_embedding,
-)
+from adell_mri.modules.diffusion.unet import get_timestep_embedding
 
 __all__ = [
     "cosine_beta_schedule",
