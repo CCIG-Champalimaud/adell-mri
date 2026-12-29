@@ -17,7 +17,11 @@ from adell_mri.entrypoints.generative.autoencoder import (
     get_latent_shape,
 )
 from adell_mri.modules.config_parsing import parse_config_ae, parse_config_gan
-from adell_mri.modules.diffusion.recipes import DDPM_RECIPE, LDM_RECIPE
+from adell_mri.modules.diffusion.recipes import (
+    DDPM_RECIPE,
+    FLOW_MATCHING_RECIPE,
+    LDM_RECIPE,
+)
 from adell_mri.modules.generative_metrics import write_metrics_rows
 from adell_mri.transform_factory import GenerationTransforms, get_augmentations
 from adell_mri.utils.dataset import Dataset
@@ -260,7 +264,7 @@ def main(arguments):
             batch_size=args.batch_size,
             learning_rate=args.learning_rate,
         )
-    elif args.model_type == "diffusion":
+    elif args.model_type in ["diffusion", "flow_matching"]:
         network_config = compose(args.config_file, "diffusion", args.overrides)
         network_config["batch_size"] = return_first_not_none(
             args.batch_size, network_config.get("batch_size")
@@ -280,6 +284,8 @@ def main(arguments):
         recipe = DDPM_RECIPE
     elif args.model_type == "ldm":
         recipe = LDM_RECIPE
+    elif args.model_type == "flow_matching":
+        recipe = FLOW_MATCHING_RECIPE
     scheduler_config = None
     diffusion_steps = None
 
