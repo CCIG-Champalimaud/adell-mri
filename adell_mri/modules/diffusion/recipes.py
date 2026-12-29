@@ -166,3 +166,36 @@ def get_recipe(name: str) -> DiffusionRecipe:
             f"{sorted(RECIPES)}"
         )
     return RECIPES[name]
+
+
+def select_recipe(
+    model_type: str, network_config: dict[str, Any]
+) -> DiffusionRecipe:
+    """
+    Selects the diffusion recipe for a training run.
+
+    The default recipe is tied to the model type (``ldm`` for latent
+    diffusion, ``ddpm`` otherwise); it is replaced by the flow matching
+    recipe when the configuration requests it through ``flow_matching:
+    true``. The flag is consumed (removed) from the configuration.
+
+    Args:
+        model_type (str): generative model type (``diffusion`` or ``ldm``).
+        network_config (dict[str, Any]): network configuration, which may
+            contain the ``flow_matching`` boolean flag.
+
+    Returns:
+        DiffusionRecipe: the selected recipe.
+
+    Raises:
+        ValueError: if the model type is not ``diffusion`` or ``ldm``.
+    """
+    if model_type not in ["diffusion", "ldm"]:
+        raise ValueError(
+            "the diffusion recipe is only defined for the 'diffusion' and "
+            f"'ldm' model types, got '{model_type}'"
+        )
+    flow_matching = bool(network_config.pop("flow_matching", False))
+    if flow_matching:
+        return FLOW_MATCHING_RECIPE
+    return LDM_RECIPE if model_type == "ldm" else DDPM_RECIPE

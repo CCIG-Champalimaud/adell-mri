@@ -712,7 +712,7 @@ argument_factory = {
     "model_type": dict(
         type=str,
         default=None,
-        choices=["diffusion", "gan", "ae", "ldm", "flow_matching"],
+        choices=["diffusion", "gan", "ae", "ldm"],
         help="Type of generative model to train",
     ),
     "ae_checkpoint_name": dict(

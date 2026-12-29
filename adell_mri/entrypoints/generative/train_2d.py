@@ -13,10 +13,7 @@ from adell_mri.entrypoints.generative._model_loading import (
     get_conditional_specification,
 )
 from adell_mri.modules.config_parsing import parse_config_gan
-from adell_mri.modules.diffusion.recipes import (
-    DDPM_RECIPE,
-    FLOW_MATCHING_RECIPE,
-)
+from adell_mri.modules.diffusion.recipes import DDPM_RECIPE, select_recipe
 from adell_mri.transform_factory import GenerationTransforms, get_augmentations
 from adell_mri.utils.dicom_dataset import filter_dicom_dict_on_presence
 from adell_mri.utils.dicom_loader import DICOMDataset, SliceSampler
@@ -133,10 +130,10 @@ def main(arguments):
 
     args = parse_args_with_params_from(parser, arguments)
 
-    if args.model_type not in ["diffusion", "gan", "flow_matching"]:
+    if args.model_type not in ["diffusion", "gan"]:
         raise ValueError(
-            f"--model_type must be one of ['diffusion', 'gan', "
-            f"'flow_matching'], got '{args.model_type}'"
+            f"--model_type must be one of ['diffusion', 'gan'], got "
+            f"'{args.model_type}'"
         )
 
     g, rng = get_generator_and_rng(args.seed)
@@ -215,11 +212,12 @@ def main(arguments):
             batch_size=args.batch_size,
             learning_rate=args.learning_rate,
         )
+        if network_config.pop("flow_matching", False):
+            raise ValueError(
+                "flow_matching is not supported with --model_type gan"
+            )
     else:
-        if args.model_type == "flow_matching":
-            recipe = FLOW_MATCHING_RECIPE
-        else:
-            recipe = DDPM_RECIPE
+        recipe = DDPM_RECIPE
         network_config = compose(args.config_file, "diffusion", args.overrides)
         network_config["spatial_dims"] = 2
         network_config["batch_size"] = return_first_not_none(
@@ -238,6 +236,7 @@ def main(arguments):
         network_config["out_channels"] = len(args.image_keys)
 
     if recipe is not None:
+        recipe = select_recipe(args.model_type, network_config)
         (
             scheduler_config,
             diffusion_steps,
