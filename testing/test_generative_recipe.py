@@ -15,6 +15,7 @@ from adell_mri.modules.diffusion.recipes import (
     FLOW_MATCHING_RECIPE,
     LDM_RECIPE,
     get_recipe,
+    select_recipe,
 )
 from adell_mri.modules.diffusion.scheduler import RFlowScheduler
 from adell_mri.utils.network_factories import get_generative_network
@@ -68,6 +69,21 @@ def test_flow_matching_recipe_settings():
     assert FLOW_MATCHING_RECIPE.scheduler_config["sample_method"] == (
         "logit-normal"
     )
+
+
+def test_select_recipe_defaults_and_flag():
+    assert select_recipe("diffusion", {}) is DDPM_RECIPE
+    assert select_recipe("ldm", {}) is LDM_RECIPE
+    assert select_recipe("diffusion", {"flow_matching": False}) is DDPM_RECIPE
+    assert select_recipe("ldm", {"flow_matching": True}) is FLOW_MATCHING_RECIPE
+    # the flag is consumed from the configuration
+    config = {"flow_matching": True}
+    assert select_recipe("ldm", config) is FLOW_MATCHING_RECIPE
+    assert "flow_matching" not in config
+    with pytest.raises(ValueError):
+        select_recipe("gan", {"flow_matching": True})
+    with pytest.raises(ValueError):
+        select_recipe("ae", {})
 
 
 def test_flow_matching_scheduler_adapter():

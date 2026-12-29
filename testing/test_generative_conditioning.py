@@ -329,7 +329,28 @@ def test_diffusioninfererskipsteps_sample_iter():
     assert all(s.shape == torch.Size([2, 1, 16, 16]) for s in steps)
 
 
-def _flow_matching_model(embedder=None):
+def _flow_matching_model(in_channels, out_channels, concat_condition_key):
+    scheduler = RFlowScheduler(num_train_timesteps=10)
+    inferer = DiffusionInfererSkipSteps(scheduler)
+    return DiffusionUNetPL(
+        inferer=inferer,
+        scheduler=scheduler,
+        embedder=None,
+        spatial_dims=2,
+        in_channels=in_channels,
+        out_channels=out_channels,
+        num_res_blocks=1,
+        channels=[32, 32],
+        norm_num_groups=8,
+        attention_levels=(False, False),
+        with_conditioning=False,
+        cross_attention_dim=None,
+        concat_condition_key=concat_condition_key,
+        n_epochs=10,
+    )
+
+
+def _mixed_flow_matching_model(embedder=None):
     scheduler = RFlowScheduler(num_train_timesteps=10)
     inferer = DiffusionInfererSkipSteps(scheduler)
     return DiffusionUNetPL(
@@ -350,8 +371,35 @@ def _flow_matching_model(embedder=None):
     )
 
 
+def _latent_flow_matching_model(
+    in_channels, out_channels, concat_condition_key
+):
+    """
+    Flow matching model with a fake autoencoder attached (2x spatial
+    downsampling, doubling the number of channels), emulating the setup
+    used by latent flow matching models.
+    """
+    model = _flow_matching_model(
+        in_channels=in_channels,
+        out_channels=out_channels,
+        concat_condition_key=concat_condition_key,
+    )
+
+    def encode(images):
+        x = F.avg_pool2d(images, 2)
+        return torch.cat([x, x], dim=1)
+
+    def decode(latents):
+        x = F.interpolate(latents, scale_factor=2, mode="nearest")
+        return x.mean(dim=1, keepdim=True)
+
+    model.input_encoder = encode
+    model.output_decoder = decode
+    return model
+
+
 def test_diffusionunetpl_flow_matching_training_step():
-    model = _flow_matching_model()
+    model = _mixed_flow_matching_model()
     x = torch.randn([2, 1, 16, 16])
     concat = torch.rand([2, 2, 16, 16])
     context = torch.rand([2, 1, 16])
@@ -401,7 +449,7 @@ def test_flow_matching_sampler_zero_velocity_is_identity():
 
 
 def test_flow_matching_sample_iter_skip_steps():
-    model = _flow_matching_model().eval()
+    model = _mixed_flow_matching_model().eval()
     inferer = model.inferer
     concat = torch.zeros([2, 2, 16, 16])
     context = torch.rand([2, 1, 16])
@@ -421,7 +469,7 @@ def test_flow_matching_sample_iter_skip_steps():
 
 
 def test_flow_matching_mixed_with_guidance():
-    model = _flow_matching_model().eval()
+    model = _mixed_flow_matching_model().eval()
     inferer = model.inferer
     concat = torch.zeros([2, 2, 16, 16])
     context = torch.rand([2, 1, 16])
@@ -436,6 +484,32 @@ def test_flow_matching_mixed_with_guidance():
         guidance_strength=1.0,
     )
     assert list(out.shape) == [2, 1, 16, 16]
+    assert torch.isfinite(out).all()
+
+
+def test_diffusionunetpl_latent_flow_matching_training_step():
+    # latent channels (2) + conditioning channels (2)
+    model = _latent_flow_matching_model(4, 2, "cat_conditioning")
+    batch = {
+        "image": torch.rand([4, 1, 32, 32]),
+        "cat_conditioning": torch.rand([4, 2, 32, 32]),
+    }
+    x, condition, concat_condition = model.unpack_batch(batch)
+    # latents at half resolution, conditioning resized (nearest) to match
+    assert list(x.shape) == [4, 2, 16, 16]
+    assert list(concat_condition.shape) == [4, 2, 16, 16]
+    assert concat_condition.dtype == x.dtype
+    loss = model.step(x, context=condition, concat_condition=concat_condition)
+    assert loss.ndim == 0
+    assert torch.isfinite(model.training_step(batch, 0))
+
+
+def test_diffusionunetpl_latent_flow_matching_generate_image():
+    model = _latent_flow_matching_model(4, 2, "cat_conditioning").eval()
+    # conditioning provided at image resolution
+    cond = torch.zeros([2, 2, 32, 32])
+    out = model.generate_image(size=[16, 16], n=2, concat_condition=cond)
+    assert list(out.shape) == [2, 1, 32, 32]
     assert torch.isfinite(out).all()
 
 
