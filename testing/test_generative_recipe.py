@@ -63,6 +63,7 @@ def test_flow_matching_recipe_settings():
     assert get_recipe("flow_matching") is FLOW_MATCHING_RECIPE
     assert FLOW_MATCHING_RECIPE.scheduler_class is RFlowScheduler
     assert FLOW_MATCHING_RECIPE.min_snr_gamma is None
+    assert FLOW_MATCHING_RECIPE.latent_std_decay == 0.99
     assert (
         FLOW_MATCHING_RECIPE.scheduler_config["use_discrete_timesteps"] is True
     )

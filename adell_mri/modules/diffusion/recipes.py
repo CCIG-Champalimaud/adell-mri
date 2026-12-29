@@ -126,7 +126,10 @@ LDM_RECIPE = DiffusionRecipe(
 # logit-normal distribution (SD3-style, weighted towards mid timesteps); the
 # path is linear and the model is trained to predict the velocity field
 # ``x_0 - epsilon``. Sampling integrates the ODE deterministically with
-# Euler steps.
+# Euler steps. The latent standard deviation EMA keeps the generative process
+# operating on unit-variance latents (the ODE starts from N(0, I)); the
+# frozen estimate acts as the inference-time bound between generated latents
+# and the autoencoder latent space.
 FLOW_MATCHING_RECIPE = DiffusionRecipe(
     name="flow_matching",
     diffusion_steps=1000,
@@ -137,6 +140,7 @@ FLOW_MATCHING_RECIPE = DiffusionRecipe(
         "scale": 1.0,
     },
     min_snr_gamma=None,
+    latent_std_decay=0.99,
     scheduler_class=RFlowScheduler,
 )
 
