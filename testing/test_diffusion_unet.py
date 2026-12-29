@@ -38,10 +38,10 @@ def test_diffusion_unet_default_strides_match_monai(n_dim, input_shape):
 @pytest.mark.parametrize(
     "strides,input_shape,output_shape",
     [
-        ((2, 2, 1), (16, 16), (16, 16)),
-        ((1, 2, 1), (16, 16), (16, 16)),
-        (((2, 1), (1, 2), 1), (16, 32), (16, 32)),
-        ((2, 1, 1), (16, 16), (16, 16)),
+        ((2, 2), (16, 16), (16, 16)),
+        ((1, 2), (16, 16), (16, 16)),
+        (((2, 1), (1, 2)), (16, 32), (16, 32)),
+        ((2, 1), (16, 16), (16, 16)),
     ],
 )
 def test_diffusion_unet_strides_forward(strides, input_shape, output_shape):
@@ -71,7 +71,7 @@ def test_diffusion_unet_strides_resblock_updown():
         num_res_blocks=NUM_RES_BLOCKS,
         attention_levels=(False, False, False),
         resblock_updown=True,
-        strides=(2, 1, 1),
+        strides=(2, 1),
     )
     x = torch.randn(1, 1, 16, 16)
     timesteps = torch.tensor([1])
@@ -88,7 +88,7 @@ def test_diffusion_unet_strides_residual_balance():
         channels=CHANNELS,
         num_res_blocks=NUM_RES_BLOCKS,
         attention_levels=(False, False, False),
-        strides=(1, 2, 1),
+        strides=(1, 2),
     )
     down_residuals = (
         sum(
@@ -102,21 +102,21 @@ def test_diffusion_unet_strides_residual_balance():
 
 
 def test_diffusion_unet_strides_validation():
-    with pytest.raises(ValueError, match="same length"):
+    with pytest.raises(ValueError, match="one entry per sampling level"):
         DiffusionModelUNet(
             spatial_dims=2,
             in_channels=1,
             out_channels=1,
             channels=CHANNELS,
             num_res_blocks=NUM_RES_BLOCKS,
-            strides=(2, 2),
+            strides=(2, 2, 2),
         )
-    with pytest.raises(ValueError, match="last stride"):
+    with pytest.raises(ValueError, match="one entry per sampling level"):
         DiffusionModelUNet(
             spatial_dims=2,
             in_channels=1,
             out_channels=1,
             channels=CHANNELS,
             num_res_blocks=NUM_RES_BLOCKS,
-            strides=((2, 1), 1, 2),
+            strides=((2, 1),),
         )

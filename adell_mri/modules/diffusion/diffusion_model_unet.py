@@ -61,13 +61,6 @@ def _resolve_stride(
     return resolved
 
 
-def _is_identity_stride(stride: Sequence[int]) -> bool:
-    """
-    Returns True if the stride does not change the spatial shape.
-    """
-    return all(value == 1 for value in stride)
-
-
 class DiffusionModelUNet(MONAIDiffusionModelUNet):
     """
     Version of MONAI's ``DiffusionModelUNet`` with arbitrary strides.
@@ -113,16 +106,12 @@ class DiffusionModelUNet(MONAIDiffusionModelUNet):
         strides: Sequence[int | Sequence[int]] | None = None,
     ) -> None:
         if strides is None:
-            strides = [2] * (len(channels) - 1) + [1]
+            strides = [2] * (len(channels) - 1)
         strides = [_resolve_stride(stride, spatial_dims) for stride in strides]
-        if len(strides) != len(channels):
+        if len(strides) != len(channels) - 1:
             raise ValueError(
-                "`strides` should have the same length as `channels`."
-            )
-        if not _is_identity_stride(strides[-1]):
-            raise ValueError(
-                "the last level of DiffusionModelUNet does not downsample, "
-                "so the last stride should be 1."
+                "`strides` should have one entry per sampling level "
+                f"({len(channels) - 1}); the last level never downsamples."
             )
 
         super().__init__(
