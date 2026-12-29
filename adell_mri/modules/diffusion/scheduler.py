@@ -147,6 +147,10 @@ class RFlowScheduler(_RFlowScheduler):
     """
 
     def __init__(self, *args, **kwargs):
+        # the upstream scheduler skips ``nn.Module`` initialisation entirely
+        # (it never calls ``super().__init__``), which breaks when the
+        # scheduler is registered as a submodule of a LightningModule
+        torch.nn.Module.__init__(self)
         super().__init__(*args, **kwargs)
         self.clip_sample = False
         self.set_timesteps(
