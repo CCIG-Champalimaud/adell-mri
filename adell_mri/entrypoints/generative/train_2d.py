@@ -384,6 +384,7 @@ def main(arguments):
             uncondition_proba=args.uncondition_proba,
             concat_condition_key=input_image_key,
             optimizer_eps=optimizer_eps_from_precision(args.precision),
+            scheduler_class=recipe.scheduler_class,
         )
 
     if args.checkpoint is not None:

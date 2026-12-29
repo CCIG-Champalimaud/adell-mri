@@ -1578,6 +1578,7 @@ def get_generative_network(
     diffusion_steps: int,
     concat_condition_key: str = None,
     optimizer_eps: float = OPTIMIZER_EPS_DEFAULT,
+    scheduler_class: Callable = DDPMScheduler,
 ) -> LightningModule:
     """
     Returns a generative network.
@@ -1594,11 +1595,18 @@ def get_generative_network(
         warmup_steps (int): the number of warmup steps.
         start_decay (int): the number of steps to start decay.
         diffusion_steps (int): the number of diffusion steps.
+        concat_condition_key (str, optional): key used for channel-concatenated
+            conditioning. Defaults to None.
+        optimizer_eps (float, optional): epsilon for the AdamW optimizer.
+            Defaults to ``OPTIMIZER_EPS_DEFAULT``.
+        scheduler_class (Callable, optional): scheduler class to instantiate
+            (e.g. the class exposed by a diffusion recipe). Defaults to
+            :class:`adell_mri.modules.diffusion.scheduler.DDPMScheduler`.
 
     Returns:
         A :class:`LightningModule` generative network.
     """
-    scheduler = DDPMScheduler(
+    scheduler = scheduler_class(
         num_train_timesteps=diffusion_steps, **scheduler_config
     )
     inferer = DiffusionInfererSkipSteps(scheduler)

@@ -317,6 +317,7 @@ def build_generation_network(
             or transform_args.get("input_mask_keys") is not None
             else None
         ),
+        scheduler_class=recipe.scheduler_class,
     )
     load_checkpoint_to_model(network, ckpt, [], prefer_ema=True)
     torch.ones([1]).to("cuda" if "cuda" in args.dev else "cpu")
