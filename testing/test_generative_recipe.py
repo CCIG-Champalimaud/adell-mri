@@ -12,9 +12,12 @@ from adell_mri.entrypoints.generative.autoencoder import (
 from adell_mri.entrypoints.generative.train_3d import split_records
 from adell_mri.modules.diffusion.recipes import (
     DDPM_RECIPE,
+    FLOW_MATCHING_RECIPE,
     LDM_RECIPE,
     get_recipe,
+    select_recipe,
 )
+from adell_mri.modules.diffusion.scheduler import RFlowScheduler
 from adell_mri.utils.network_factories import get_generative_network
 from adell_mri.utils.samplers import DistributedRandomSampler
 from adell_mri.utils.torch_utils import load_checkpoint_to_model
@@ -54,6 +57,155 @@ def test_diffusion_recipes_encode_model_specific_settings():
 
     assert get_recipe("ddpm") is DDPM_RECIPE
     assert get_recipe("ldm") is LDM_RECIPE
+
+
+def test_flow_matching_recipe_settings():
+    assert get_recipe("flow_matching") is FLOW_MATCHING_RECIPE
+    assert FLOW_MATCHING_RECIPE.scheduler_class is RFlowScheduler
+    assert FLOW_MATCHING_RECIPE.min_snr_gamma is None
+    assert FLOW_MATCHING_RECIPE.latent_std_decay == 0.99
+    assert (
+        FLOW_MATCHING_RECIPE.scheduler_config["use_discrete_timesteps"] is True
+    )
+    assert FLOW_MATCHING_RECIPE.scheduler_config["sample_method"] == (
+        "logit-normal"
+    )
+
+
+def test_select_recipe_defaults_and_flag():
+    assert select_recipe("diffusion", {}) is DDPM_RECIPE
+    assert select_recipe("ldm", {}) is LDM_RECIPE
+    assert select_recipe("diffusion", {"flow_matching": False}) is DDPM_RECIPE
+    assert select_recipe("ldm", {"flow_matching": True}) is FLOW_MATCHING_RECIPE
+    # the flag is consumed from the configuration
+    config = {"flow_matching": True}
+    assert select_recipe("ldm", config) is FLOW_MATCHING_RECIPE
+    assert "flow_matching" not in config
+    with pytest.raises(ValueError):
+        select_recipe("gan", {"flow_matching": True})
+    with pytest.raises(ValueError):
+        select_recipe("ae", {})
+
+
+def test_flow_matching_scheduler_adapter():
+    scheduler = RFlowScheduler(num_train_timesteps=1000)
+    # the timestep grid is available at construction time
+    assert scheduler.timesteps.shape[0] == 1000
+    assert scheduler.timesteps[0] == 1000 and scheduler.timesteps[-1] == 1
+    assert scheduler.clip_sample is False
+    assert scheduler.prediction_type == DDPMPredictionType.V_PREDICTION
+
+
+@pytest.mark.parametrize("timestep", [0, 250, 500, 1000])
+def test_flow_matching_scheduler_linear_path(timestep):
+    scheduler = RFlowScheduler(num_train_timesteps=1000)
+    x_0 = torch.rand(2, 1, 8, 8)
+    noise = torch.randn_like(x_0)
+    x_t = scheduler.add_noise(
+        original_samples=x_0, noise=noise, timesteps=torch.tensor([timestep])
+    )
+    t = 1.0 - timestep / 1000
+    torch.testing.assert_close(x_t, t * x_0 + (1 - t) * noise)
+
+
+def test_flow_matching_scheduler_euler_step():
+    scheduler = RFlowScheduler(num_train_timesteps=1000)
+    x_0 = torch.rand(2, 1, 8, 8)
+    noise = torch.randn_like(x_0)
+    velocity = x_0 - noise
+    t, next_t = 1000, 900
+    x_t = scheduler.add_noise(
+        original_samples=x_0, noise=noise, timesteps=torch.tensor([t])
+    )
+    x_next, x_0_pred = scheduler.step(velocity, t, x_t, next_t)
+    torch.testing.assert_close(
+        x_next, x_t + velocity * (t - next_t) / 1000, rtol=1e-5, atol=1e-6
+    )
+    # the true velocity recovers the clean sample at any timestep
+    torch.testing.assert_close(x_0_pred, x_0, rtol=1e-5, atol=1e-5)
+
+
+@pytest.fixture
+def flow_matching_network():
+    network_config = {
+        "spatial_dims": 2,
+        "in_channels": 1,
+        "out_channels": 1,
+        "num_res_blocks": 1,
+        "num_channels": [8, 8],
+        "norm_num_groups": 8,
+        "attention_levels": (False, False),
+        "with_conditioning": False,
+        "cross_attention_dim": None,
+    }
+    scheduler_config, steps, _, _ = FLOW_MATCHING_RECIPE.resolve()
+    return get_generative_network(
+        network_config=network_config,
+        scheduler_config=scheduler_config,
+        categorical_specification=None,
+        numerical_specification=None,
+        uncondition_proba=0.0,
+        train_loader_call=None,
+        max_epochs=1,
+        warmup_steps=0,
+        start_decay=0,
+        diffusion_steps=10,
+        scheduler_class=FLOW_MATCHING_RECIPE.scheduler_class,
+    )
+
+
+def test_flow_matching_network_uses_rflow_scheduler(flow_matching_network):
+    assert isinstance(flow_matching_network.scheduler, RFlowScheduler)
+    assert flow_matching_network.noise_steps == 10
+
+
+def test_flow_matching_velocity_roundtrip(flow_matching_network):
+    x_0 = torch.rand(2, 1, 16, 16)
+    noise = torch.randn_like(x_0)
+    for timesteps in [torch.tensor([1, 10]), torch.tensor([5, 9])]:
+        x_t = flow_matching_network.scheduler.add_noise(
+            original_samples=x_0, noise=noise, timesteps=timesteps
+        )
+        target = flow_matching_network.prediction_target(x_0, timesteps, noise)
+        torch.testing.assert_close(target, x_0 - noise)
+        predicted_x0 = flow_matching_network.predict_x0(x_t, timesteps, target)
+        torch.testing.assert_close(predicted_x0, x_0, rtol=1e-5, atol=1e-5)
+
+
+def test_flow_matching_min_snr_is_disabled(flow_matching_network):
+    x = torch.rand(2, 1, 16, 16)
+    flow_matching_network.min_snr_gamma = 5.0
+    assert flow_matching_network.min_snr_weight(x, torch.tensor([1, 9])) is None
+
+
+def test_flow_matching_logit_normal_timesteps(flow_matching_network):
+    flow_matching_network.eval()
+    timesteps = flow_matching_network.timesteps_like(torch.rand(512, 1, 8, 8))
+    assert (timesteps >= 0).all() and (timesteps < 10).all()
+
+
+def test_flow_matching_generate_image_is_seeded(flow_matching_network):
+    flow_matching_network.eval()
+    generator_1 = torch.Generator(device=flow_matching_network.device)
+    generator_1.manual_seed(0)
+    output_1 = flow_matching_network.generate_image(
+        size=[8, 8], n=1, generator=generator_1
+    )
+    generator_2 = torch.Generator(device=flow_matching_network.device)
+    generator_2.manual_seed(0)
+    output_2 = flow_matching_network.generate_image(
+        size=[8, 8], n=1, generator=generator_2
+    )
+    assert torch.isfinite(output_1).all()
+    assert list(output_1.shape) == [1, 1, 8, 8]
+    torch.testing.assert_close(output_1, output_2)
+
+
+def test_flow_matching_step_is_finite(flow_matching_network):
+    flow_matching_network.train()
+    loss = flow_matching_network.step(torch.rand(2, 1, 16, 16))
+    assert loss.ndim == 0
+    assert torch.isfinite(loss)
 
 
 def test_recipe_overrides():

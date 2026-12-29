@@ -13,7 +13,7 @@ from adell_mri.entrypoints.generative._model_loading import (
     get_conditional_specification,
 )
 from adell_mri.modules.config_parsing import parse_config_gan
-from adell_mri.modules.diffusion.recipes import DDPM_RECIPE
+from adell_mri.modules.diffusion.recipes import DDPM_RECIPE, select_recipe
 from adell_mri.transform_factory import GenerationTransforms, get_augmentations
 from adell_mri.utils.dicom_dataset import filter_dicom_dict_on_presence
 from adell_mri.utils.dicom_loader import DICOMDataset, SliceSampler
@@ -212,6 +212,10 @@ def main(arguments):
             batch_size=args.batch_size,
             learning_rate=args.learning_rate,
         )
+        if network_config.pop("flow_matching", False):
+            raise ValueError(
+                "flow_matching is not supported with --model_type gan"
+            )
     else:
         recipe = DDPM_RECIPE
         network_config = compose(args.config_file, "diffusion", args.overrides)
@@ -232,6 +236,7 @@ def main(arguments):
         network_config["out_channels"] = len(args.image_keys)
 
     if recipe is not None:
+        recipe = select_recipe(args.model_type, network_config)
         (
             scheduler_config,
             diffusion_steps,
@@ -384,6 +389,7 @@ def main(arguments):
             uncondition_proba=args.uncondition_proba,
             concat_condition_key=input_image_key,
             optimizer_eps=optimizer_eps_from_precision(args.precision),
+            scheduler_class=recipe.scheduler_class,
         )
 
     if args.checkpoint is not None:

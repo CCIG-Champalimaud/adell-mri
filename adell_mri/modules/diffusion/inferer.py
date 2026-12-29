@@ -4,6 +4,7 @@ import torch
 from monai.inferers import DiffusionInferer
 from tqdm import tqdm
 
+from adell_mri.modules.diffusion.scheduler import RFlowScheduler
 from adell_mri.utils.logging import get_progress
 
 
@@ -125,6 +126,34 @@ class _SamplingBuffers:
         prediction.mul_(guidance_strength)
         prediction.add_(conditional)
         return prediction
+
+
+def _sampling_timestep_pairs(
+    scheduler: torch.nn.Module, skip_steps: int
+) -> list[tuple]:
+    """
+    Returns the ``(timestep, next_timestep)`` pairs used to iterate the
+    sampling grid. DDPM-type schedulers reverse the SDE step-by-step and only
+    need the current timestep (``next_timestep`` is ``None``), while
+    :class:`~adell_mri.modules.diffusion.scheduler.RFlowScheduler` integrates
+    the probability-flow ODE and requires the next timestep on the grid to
+    compute the Euler step size.
+
+    Args:
+        scheduler (torch.nn.Module): diffusion scheduler.
+        skip_steps (int): number of initial steps to skip.
+
+    Returns:
+        list[tuple]: ``(timestep, next_timestep)`` pairs, where
+            ``next_timestep`` is ``None`` for DDPM-type schedulers.
+    """
+    timesteps = scheduler.timesteps[skip_steps:]
+    if not isinstance(scheduler, RFlowScheduler):
+        return [(t, None) for t in timesteps]
+    next_timesteps = torch.cat(
+        (scheduler.timesteps[1:], scheduler.timesteps.new_zeros(1))
+    )[skip_steps:]
+    return list(zip(timesteps, next_timesteps))
 
 
 class DiffusionInfererSkipSteps(DiffusionInferer):
@@ -317,8 +346,8 @@ class DiffusionInfererSkipSteps(DiffusionInferer):
         progress = get_progress(transient=True, disable=not verbose)
         intermediates = []
         with progress:
-            for t in progress.track(
-                scheduler.timesteps[skip_steps:],
+            for t, next_t in progress.track(
+                _sampling_timestep_pairs(scheduler, skip_steps),
                 description="Generating image...",
             ):
                 # 1. predict noise model_output
@@ -334,9 +363,12 @@ class DiffusionInfererSkipSteps(DiffusionInferer):
                     buffers=buffers,
                 )
                 # 2. compute previous image: x_t -> x_t-1
-                image, _ = scheduler.step(
-                    model_output, t, image, generator=generator
-                )
+                if next_t is not None:
+                    image, _ = scheduler.step(model_output, t, image, next_t)
+                else:
+                    image, _ = scheduler.step(
+                        model_output, t, image, generator=generator
+                    )
                 if save_intermediates and t % intermediate_steps == 0:
                     intermediates.append(image)
         if save_intermediates:
@@ -404,11 +436,12 @@ class DiffusionInfererSkipSteps(DiffusionInferer):
             use_guidance=use_guidance,
         )
         timestep = buffers.timestep
+        timestep_pairs = _sampling_timestep_pairs(scheduler, skip_steps)
         if verbose:
-            progress_bar = tqdm_fn(scheduler.timesteps[skip_steps:])
+            progress_bar = tqdm_fn(timestep_pairs)
         else:
-            progress_bar = iter(scheduler.timesteps[skip_steps:])
-        for t in progress_bar:
+            progress_bar = iter(timestep_pairs)
+        for t, next_t in progress_bar:
             # 1. predict noise model_output
             timestep.fill_(t)
             model_output = self._predict(
@@ -422,7 +455,10 @@ class DiffusionInfererSkipSteps(DiffusionInferer):
                 buffers=buffers,
             )
             # 2. compute previous image: x_t -> x_t-1
-            image, _ = scheduler.step(
-                model_output, t, image, generator=generator
-            )
+            if next_t is not None:
+                image, _ = scheduler.step(model_output, t, image, next_t)
+            else:
+                image, _ = scheduler.step(
+                    model_output, t, image, generator=generator
+                )
             yield image
