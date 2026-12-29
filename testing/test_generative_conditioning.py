@@ -369,7 +369,10 @@ def test_flow_matching_sampler_integrates_constant_velocity():
     scheduler = RFlowScheduler(num_train_timesteps=10)
     inferer = DiffusionInfererSkipSteps(scheduler)
     velocity = 0.5
-    stub = lambda **kwargs: torch.full_like(kwargs["x"], velocity)  # noqa: E731
+
+    def stub(**kwargs):
+        return torch.full_like(kwargs["x"], velocity)
+
     noise = torch.randn([2, 1, 16, 16])
     out = inferer.sample(
         input_noise=noise,
@@ -383,7 +386,10 @@ def test_flow_matching_sampler_integrates_constant_velocity():
 def test_flow_matching_sampler_zero_velocity_is_identity():
     scheduler = RFlowScheduler(num_train_timesteps=10)
     inferer = DiffusionInfererSkipSteps(scheduler)
-    stub = lambda **kwargs: torch.zeros_like(kwargs["x"])  # noqa: E731
+
+    def stub(**kwargs):
+        return torch.zeros_like(kwargs["x"])
+
     noise = torch.randn([2, 1, 16, 16])
     out = inferer.sample(
         input_noise=noise,
